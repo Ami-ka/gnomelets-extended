@@ -54,6 +54,13 @@ export const GnomeletIndicator = GObject.registerClass(
             }, this);
             this.menu.addMenuItem(this.snowToggleItem);
 
+            // Item: Clear Snowballs & Snowmen
+            this.clearSnowItem = new PopupMenu.PopupMenuItem('Clear Snowballs & Snowmen');
+            this.clearSnowItem.connectObject('activate', () => {
+                this._manager.clearSnowObjects();
+            }, this);
+            this.menu.addMenuItem(this.clearSnowItem);
+
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
             // Item: Settings

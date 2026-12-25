@@ -7,7 +7,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 SRC_DIR="$PROJECT_ROOT/src"
 
-FILES_TO_INSTALL="extension.js prefs.js metadata.json schemas gnomelets.gresource manager.js gnomelet.js indicator.js utils.js snow.js christmasProps.js santaAI.js climbController.js"
+FILES_TO_INSTALL="extension.js prefs.js metadata.json schemas gnomelets.gresource manager.js gnomelet.js indicator.js utils.js snow.js snowInteraction.js christmasProps.js santaAI.js climbController.js"
 ZIP_MODE=false
 
 # Check for --zip argument

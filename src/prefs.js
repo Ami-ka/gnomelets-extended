@@ -692,6 +692,32 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         snowMaxHeightRow.add_suffix(snowMaxHeightSpin);
         snowGroup.add(snowMaxHeightRow);
 
+        const snowInteractionRow = new Adw.ActionRow({
+            title: 'Interactive Snow (Snowballs &amp; Snowmen)',
+            subtitle: 'Grab accumulated snow to throw snowballs at Santas or roll big balls to build snowmen',
+        });
+        const snowInteractionSwitch = new Gtk.Switch({
+            valign: Gtk.Align.CENTER,
+        });
+        settings.bind('snow-interaction', snowInteractionSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
+        snowInteractionRow.add_suffix(snowInteractionSwitch);
+        snowGroup.add(snowInteractionRow);
+
+        const clearSnowRow = new Adw.ActionRow({
+            title: 'Clear Snowballs &amp; Snowmen',
+            subtitle: 'Remove all placed snowballs and built snowmen from the desktop',
+        });
+        const clearSnowButton = new Gtk.Button({
+            label: 'Clear',
+            valign: Gtk.Align.CENTER,
+        });
+        clearSnowButton.connect('clicked', () => {
+            const current = settings.get_boolean('clear-snow-trigger');
+            settings.set_boolean('clear-snow-trigger', !current);
+        });
+        clearSnowRow.add_suffix(clearSnowButton);
+        snowGroup.add(clearSnowRow);
+
         // Actions Group
         const actionsGroup = new Adw.PreferencesGroup({ title: 'Actions' });
         page.add(actionsGroup);

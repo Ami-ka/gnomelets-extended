@@ -8,6 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Gnomelet } from './gnomelet.js';
 import { SnowManager } from './snow.js';
+import { SnowInteractionManager } from './snowInteraction.js';
 import { ChristmasPropsManager } from './christmasProps.js';
 import {
     RESOURCE_URI,
@@ -77,6 +78,7 @@ export const GnomeletManager = GObject.registerClass(
             this._pendingState = null;
             this._isPaused = !this._settings.get_boolean('is-enabled');
             this._snowManager = null;
+            this._snowInteraction = null;
             this._christmasProps = null;
 
             // Cached hot-path settings to avoid per-tick GSettings reads
@@ -603,15 +605,24 @@ export const GnomeletManager = GObject.registerClass(
         }
 
         /**
-         * Keeps the main timer running whenever either gnomelets or snow are active.
+         * Keeps the main timer running whenever gnomelets, snow, or interactive snow objects are active.
          */
         _syncTimerState() {
-            const needTimer = !this._isPaused || (this._snowManager && this._snowManager.enabled);
+            const needTimer = !this._isPaused ||
+                (this._snowManager && this._snowManager.enabled) ||
+                (this._snowInteraction && this._snowInteraction.hasActiveObjects());
             if (needTimer) {
                 this._startTimer();
             } else {
                 this._stopTimer();
             }
+        }
+
+        clearSnowObjects() {
+            if (this._snowInteraction) {
+                this._snowInteraction.clear();
+            }
+            this._syncTimerState();
         }
 
         /**
@@ -682,6 +693,13 @@ export const GnomeletManager = GObject.registerClass(
             );
 
             this._snowManager = new SnowManager(this._settings);
+            this._snowInteraction = new SnowInteractionManager(this._settings, this._snowManager);
+            this._snowManager.setGrabCallback((cap, localX, stageX, stageY, event) => {
+                if (this._snowInteraction) {
+                    this._snowInteraction.handleSnowGrab(cap, localX, stageX, stageY, event);
+                    this._syncTimerState();
+                }
+            });
             this._christmasProps = new ChristmasPropsManager(this._settings);
             this._christmasProps.enable();
 
@@ -723,11 +741,17 @@ export const GnomeletManager = GObject.registerClass(
             } else if (key === 'jump-power') {
                 this._updateJumpPower();
             } else if (key === 'snow-enabled' || key === 'snow-intensity' ||
-                       key === 'snow-accumulate' || key === 'snow-max-height') {
+                       key === 'snow-accumulate' || key === 'snow-max-height' ||
+                       key === 'snow-interaction') {
                 if (this._snowManager) {
                     this._snowManager.syncSettings();
-                    this._syncTimerState();
                 }
+                if (this._snowInteraction) {
+                    this._snowInteraction.syncSettings();
+                }
+                this._syncTimerState();
+            } else if (key === 'clear-snow-trigger') {
+                this.clearSnowObjects();
             } else if (key === 'santa-christmas-behavior' || key === 'christmas-tree-count') {
                 this._santaBehaviorEnabled = this._settings.get_boolean('santa-christmas-behavior');
                 if (this._christmasProps) this._christmasProps.syncState();
@@ -767,6 +791,10 @@ export const GnomeletManager = GObject.registerClass(
             if (this._christmasProps) {
                 this._christmasProps.destroy();
                 this._christmasProps = null;
+            }
+            if (this._snowInteraction) {
+                this._snowInteraction.destroy();
+                this._snowInteraction = null;
             }
             if (this._snowManager) {
                 this._snowManager.destroy();
@@ -826,6 +854,9 @@ export const GnomeletManager = GObject.registerClass(
             if (this._christmasProps) {
                 this._christmasProps.updateScale();
             }
+            if (this._snowInteraction) {
+                this._snowInteraction.updateScale();
+            }
         }
 
         _updateScalingFilter() {
@@ -858,6 +889,7 @@ export const GnomeletManager = GObject.registerClass(
             this._spawnGnomelets(null, allowReload);
             if (this._christmasProps) this._christmasProps.reset();
             if (this._snowManager) this._snowManager.clearAccumulation();
+            if (this._snowInteraction) this._snowInteraction.clear();
         }
 
         _packResource(typeName, res) {
@@ -1455,6 +1487,9 @@ export const GnomeletManager = GObject.registerClass(
             try {
                 // Skip heavy desktop updates while Overview or Lock Screen is active
                 if (Main.overview.visible || Main.sessionMode.isLocked) {
+                    if (this._snowInteraction) {
+                        this._snowInteraction.cancelGrab();
+                    }
                     if (this._snowManager && this._snowManager.enabled) {
                         this._snowManager.update(this._windows, false, null);
                     }
@@ -1684,7 +1719,18 @@ export const GnomeletManager = GObject.registerClass(
                     this._snowManager.update(this._windows, forceBackground, dockContainer, maximizedMonitors, floorYByMonitor);
                 }
 
-                // Enforce exact per-window stacking order: window -> snowCap -> trees -> gifts -> gnomelets
+                if (this._snowInteraction &&
+                    ((this._snowManager && this._snowManager.enabled) || this._snowInteraction.hasActiveObjects())) {
+                    this._snowInteraction.update(
+                        this._windows,
+                        forceBackground,
+                        dockContainer,
+                        floorYByMonitor,
+                        this._isPaused ? [] : this._gnomelets
+                    );
+                }
+
+                // Enforce exact per-window stacking order: window -> snowCap -> trees -> gifts -> snowmen -> snowballs -> gnomelets
                 this._restackWindowGroupActors();
             } catch (e) {
                 console.error(e);
@@ -1744,7 +1790,21 @@ export const GnomeletManager = GObject.registerClass(
                 }
             }
 
-            // 3. Gnomelets (highest above window, in front of snow & trees)
+            // 3. Built snowmen and resting snowballs
+            if (this._snowInteraction) {
+                for (const sm of this._snowInteraction.getSnowmen()) {
+                    if (sm.actor && sm.anchorWindowActor) {
+                        stackAbove(sm.actor, sm.anchorWindowActor);
+                    }
+                }
+                for (const ball of this._snowInteraction.getSnowballs()) {
+                    if (ball.actor && ball.anchorWindowActor) {
+                        stackAbove(ball.actor, ball.anchorWindowActor);
+                    }
+                }
+            }
+
+            // 4. Gnomelets (highest above window, in front of snow & trees)
             for (const p of this._gnomelets) {
                 if (p.actor && p.layeredWindowActor) {
                     stackAbove(p.actor, p.layeredWindowActor);

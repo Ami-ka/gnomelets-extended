@@ -35,6 +35,11 @@ export class ClimbController {
         this._climbCooldown = 0;
     }
 
+    onKnockedOff() {
+        this._climb = null;
+        this._climbCooldown = 65;
+    }
+
     destroy() {
         this.clearTransientState();
         this._g = null;

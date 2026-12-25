@@ -31,6 +31,7 @@ zip -r "$ZIP_NAME" extension.js \
     indicator.js \
     utils.js \
     snow.js \
+    snowInteraction.js \
     christmasProps.js \
     santaAI.js \
     climbController.js

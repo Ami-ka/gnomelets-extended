@@ -51,6 +51,8 @@ export const Gnomelet = GObject.registerClass(
             this._layeredWindowActor = null;
             this._santaAI = new SantaAI(this);
             this._climbController = new ClimbController(this);
+            this._knockdownTicks = 0;
+            this._knockdownSpinDir = 1;
 
             // --- Configurable Dimensions & Image Resources ---
             this._applyResourcePack(resourcePack || {
@@ -242,6 +244,8 @@ export const Gnomelet = GObject.registerClass(
         _onDragBegin() {
             this._santaAI.onDragged();
             this._climbController.clearTransientState();
+            this._knockdownTicks = 0;
+            if (this._sprite) this._sprite.rotation_angle_z = 0;
             this._lastLandedWindow = null;
             this._layeredWindowActor = null;
             this._state = State.DRAGGING;
@@ -593,6 +597,10 @@ export const Gnomelet = GObject.registerClass(
             // --- State Machine Transitions ---
             if (onGround) {
                 this._lastLandedWindow = landedOnWindow;
+                this._knockdownTicks = 0;
+                if (this._sprite && this._sprite.rotation_angle_z !== 0) {
+                    this._sprite.rotation_angle_z = 0;
+                }
                 // On ground
                 if (this._state === State.FALLING || this._state === State.JUMPING) {
                     this._vy = 0;
@@ -839,6 +847,8 @@ export const Gnomelet = GObject.registerClass(
 
             this._santaAI.onDragged();
             this._climbController.clearTransientState();
+            this._knockdownTicks = 0;
+            if (this._sprite) this._sprite.rotation_angle_z = 0;
             this._lastLandedWindow = null;
             this._randomizeStartPos();
             this._vx = 0;
@@ -846,6 +856,48 @@ export const Gnomelet = GObject.registerClass(
             this._state = State.FALLING;
 
             this._resetLayer();
+        }
+
+        /**
+         * Knocked by a thrown snowball: detaches from any climbing edge so Santa
+         * (or any gnomelet) tumbles and falls down.
+         */
+        onSnowballHit(impactVx, impactVy, ball) {
+            if (!this.actor || this._state === State.DRAGGING) return;
+
+            const wasClimbing = (this._state === State.CLIMBING);
+            const climbInfo = (this._santaAI && this._santaAI.isClimbing)
+                ? this._santaAI.climbInfo
+                : (this._climbController && this._climbController.isClimbing ? this._climbController.climbInfo : null);
+
+            if (this._santaAI) this._santaAI.onKnockedOff();
+            if (this._climbController) this._climbController.onKnockedOff();
+            this._lastLandedWindow = null;
+
+            const isHeavy = !!(ball && ball.isLarge);
+            const speedMult = isHeavy ? 1.35 : 1.0;
+
+            let pushVx;
+            if (wasClimbing && climbInfo) {
+                // Push cleanly away from the screen or window edge so he falls down
+                const awayDir = climbInfo.wallOnRight ? -1 : 1;
+                const basePush = (6 + Math.min(8, Math.abs(impactVx) * 0.25)) * speedMult;
+                pushVx = awayDir * basePush;
+                this._vy = Math.min(-4, Math.max(-11, impactVy * 0.22 - 5.5));
+            } else {
+                const dir = Math.abs(impactVx) >= 1
+                    ? Math.sign(impactVx)
+                    : (this._x + this._displayW * 0.5 >= (ball ? ball.centerX : this._x) ? 1 : -1);
+                pushVx = dir * Math.min(16, Math.max(4.5, Math.abs(impactVx) * 0.35)) * speedMult;
+                this._vy = isHeavy ? -9 : -6.5;
+            }
+
+            this._vx = pushVx;
+            this._savedFacing = pushVx >= 0;
+            this._state = State.FALLING;
+            this._idleTimer = 0;
+            this._knockdownTicks = wasClimbing ? 20 : 12;
+            this._knockdownSpinDir = pushVx >= 0 ? 1 : -1;
         }
 
         /**
@@ -974,6 +1026,15 @@ export const Gnomelet = GObject.registerClass(
             }
 
             this.setFrameContent(frames[idx]);
+
+            if (this._sprite) {
+                if (this._knockdownTicks > 0 && (this._state === State.FALLING || this._state === State.JUMPING)) {
+                    this._sprite.rotation_angle_z = (this._sprite.rotation_angle_z + this._knockdownSpinDir * 24) % 360;
+                    this._knockdownTicks--;
+                } else if (this._sprite.rotation_angle_z !== 0) {
+                    this._sprite.rotation_angle_z = 0;
+                }
+            }
         }
 
         /**

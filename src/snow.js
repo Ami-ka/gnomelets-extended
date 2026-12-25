@@ -27,7 +27,7 @@ const MAX_SHED_POOL = 24;       // Pre-allocated pool for shake-off flakes
  * window drags/resizes at native compositor FPS via Meta.Window signals.
  */
 class WindowSnowCap {
-    constructor(winEntry, maxHeight, dockContainer = null, forceBackground = false) {
+    constructor(winEntry, maxHeight, dockContainer = null, forceBackground = false, interactionEnabled = false, onGrab = null) {
         this.metaWindow = winEntry.metaWindow || null;
         this.isDock = !!winEntry.isDock;
         this.isFloor = !!winEntry.isFloor;
@@ -35,6 +35,9 @@ class WindowSnowCap {
         this.windowActor = winEntry.actor || null;
         this.maxHeight = maxHeight;
         this.drawHeight = maxHeight + 8;
+        this._interactionEnabled = !!interactionEnabled;
+        this._onGrab = onGrab;
+        this._inBackground = !!forceBackground;
 
         const rect = winEntry.rect;
         this.width = Math.max(1, rect.width);
@@ -50,15 +53,38 @@ class WindowSnowCap {
         this._dirtyTicks = 0;
         this._closing = false;
 
-        this.actor = new St.DrawingArea({
+        this.actor = new St.Widget({
             reactive: false,
             visible: false, // Stay hidden until the first flake actually lands!
             width: this.width,
             height: this.drawHeight,
+            layout_manager: new Clutter.FixedLayout(),
         });
         this.actor._gnomeletsOwned = true;
 
-        this._repaintId = this.actor.connect('repaint', (area) => this._onRepaint(area));
+        this._drawingArea = new St.DrawingArea({
+            reactive: false,
+            visible: true,
+            x: 0,
+            y: 0,
+            width: this.width,
+            height: this.drawHeight,
+        });
+        this.actor.add_child(this._drawingArea);
+
+        this._hitActor = new Clutter.Actor({
+            reactive: false,
+            visible: false,
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        });
+        this._hitActor._gnomeletsOwned = true;
+        this.actor.add_child(this._hitActor);
+
+        this._repaintId = this._drawingArea.connect('repaint', (area) => this._onRepaint(area));
+        this._buttonPressId = this._hitActor.connect('button-press-event', (_actor, event) => this._onButtonPress(event));
         this._posChangedId = 0;
         this._sizeChangedId = 0;
         this._unmanagingId = 0;
@@ -95,6 +121,10 @@ class WindowSnowCap {
         }
         this.hasSnow = false;
         this.dirty = false;
+        if (this._hitActor) {
+            this._hitActor.visible = false;
+            this._hitActor.reactive = false;
+        }
         if (this.actor) {
             this.actor.visible = false;
         }
@@ -119,7 +149,7 @@ class WindowSnowCap {
             if (this.hasSnow) {
                 this.dirty = false;
                 this._dirtyTicks = 0;
-                this.actor.queue_repaint();
+                this._drawingArea.queue_repaint();
             }
         }
         this._setActorPosIfChanged(rect.x, rect.y - this.drawHeight + CAP_OVERLAP_Y);
@@ -139,6 +169,8 @@ class WindowSnowCap {
         }
         this.heights = newHeights;
         this.actor.set_width(this.width);
+        if (this._drawingArea) this._drawingArea.set_width(this.width);
+        this._updateHitBox();
         if (this.hasSnow) this.dirty = true;
     }
 
@@ -166,14 +198,134 @@ class WindowSnowCap {
         this.maxHeight = newMax;
         this.drawHeight = newMax + 8;
         this.actor.set_height(this.drawHeight);
+        if (this._drawingArea) this._drawingArea.set_height(this.drawHeight);
         for (let i = 0; i < this.heights.length; i++) {
             const cap = this.maxHeight * this._edgeFactor(i);
             if (this.heights[i] > cap) this.heights[i] = cap;
         }
+        this._updateHitBox();
         if (this.hasSnow) {
             this.dirty = true;
             this._dirtyTicks = CAP_REPAINT_INTERVAL;
         }
+    }
+
+    setInteractionEnabled(enabled, onGrab = null) {
+        this._interactionEnabled = !!enabled;
+        if (onGrab !== null) this._onGrab = onGrab;
+        this._updateHitBox();
+    }
+
+    getSnowHeightAt(localX) {
+        const centerCol = Math.floor(localX / COL_WIDTH);
+        if (centerCol < -2 || centerCol >= this.numCols + 2) return 0;
+        let maxH = 0;
+        for (let k = -2; k <= 2; k++) {
+            const idx = centerCol + k;
+            if (idx >= 0 && idx < this.numCols && this.heights[idx] > maxH) {
+                maxH = this.heights[idx];
+            }
+        }
+        return maxH;
+    }
+
+    getSnowSurfaceY(localX) {
+        const h = this.getSnowHeightAt(localX);
+        if (this.actor) {
+            return this.actor.y + this.drawHeight - h;
+        }
+        const baseY = this.isFloor ? this.lastY : (this.lastY + CAP_OVERLAP_Y);
+        return baseY - h;
+    }
+
+    /**
+     * Scoops snow out of the heightmap around localX. Returns total height removed.
+     */
+    scoopSnow(localX, radiusPx = 16, amount = 3.0) {
+        if (this._closing || !this.hasSnow) return 0;
+        const centerCol = Math.floor(localX / COL_WIDTH);
+        const colRadius = Math.max(2, Math.ceil(radiusPx / COL_WIDTH));
+        let scooped = 0;
+
+        for (let k = -colRadius; k <= colRadius; k++) {
+            const idx = centerCol + k;
+            if (idx < 0 || idx >= this.numCols) continue;
+            const h = this.heights[idx];
+            if (h <= 0.05) continue;
+
+            const t = 1 - Math.abs(k) / (colRadius + 1);
+            const delta = Math.min(h, amount * t * t);
+            if (delta > 0.01) {
+                this.heights[idx] = Math.max(0, h - delta);
+                scooped += delta;
+            }
+        }
+
+        if (scooped > 0) {
+            this._recheckHasSnow();
+            this._updateHitBox();
+            this.dirty = true;
+            this._dirtyTicks = CAP_REPAINT_INTERVAL;
+            this.flushRepaint();
+        }
+        return scooped;
+    }
+
+    _updateHitBox() {
+        if (!this._hitActor) return;
+        if (this._closing || !this.hasSnow || !this._interactionEnabled || !this._onGrab || this._inBackground) {
+            this._hitActor.visible = false;
+            this._hitActor.reactive = false;
+            return;
+        }
+
+        let minCol = -1;
+        let maxCol = -1;
+        let peakH = 0;
+        for (let i = 0; i < this.numCols; i++) {
+            const h = this.heights[i];
+            if (h >= 0.45) {
+                if (minCol === -1) minCol = i;
+                maxCol = i;
+                if (h > peakH) peakH = h;
+            }
+        }
+
+        if (minCol === -1) {
+            this._hitActor.visible = false;
+            this._hitActor.reactive = false;
+            return;
+        }
+
+        const hitX = Math.max(0, minCol * COL_WIDTH - 4);
+        const hitEndX = Math.min(this.width, (maxCol + 1) * COL_WIDTH + 4);
+        const hitW = Math.max(12, hitEndX - hitX);
+        const hitH = Math.max(10, Math.min(this.drawHeight, Math.ceil(peakH) + 5));
+        const hitY = this.drawHeight - hitH;
+
+        this._hitActor.set_position(hitX, hitY);
+        this._hitActor.set_size(hitW, hitH);
+        this._hitActor.visible = true;
+        this._hitActor.reactive = true;
+    }
+
+    _onButtonPress(event) {
+        if (!this._interactionEnabled || !this._onGrab || !this.hasSnow || this._closing) {
+            return Clutter.EVENT_PROPAGATE;
+        }
+        if (event.get_button() !== Clutter.BUTTON_PRIMARY) {
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        const [stageX, stageY] = event.get_coords();
+        const [actorX] = this.actor.get_transformed_position();
+        const localX = stageX - actorX;
+        if (this.getSnowHeightAt(localX) < 0.45) {
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        this._onGrab(this, localX, stageX, stageY, event);
+        return Clutter.EVENT_STOP;
     }
 
     /**
@@ -207,6 +359,7 @@ class WindowSnowCap {
                 }
             }
             this._recheckHasSnow();
+            this._updateHitBox();
             this.dirty = true;
             this._dirtyTicks = CAP_REPAINT_INTERVAL; // Repaint promptly after shake-off
         }
@@ -225,11 +378,13 @@ class WindowSnowCap {
     }
 
     _updateGeometry(winEntry, dockContainer = null, forceBackground = false) {
+        this._inBackground = !!forceBackground;
         const rect = winEntry.rect;
         const targetY = this.isFloor
             ? (rect.y - this.drawHeight)
             : (rect.y - this.drawHeight + CAP_OVERLAP_Y);
         this._setActorPosIfChanged(rect.x, targetY);
+        this._updateHitBox();
 
         if (this.isFloor) {
             const parent = this.actor.get_parent();
@@ -355,6 +510,7 @@ class WindowSnowCap {
                 this.actor.visible = true;
                 this._dirtyTicks = CAP_REPAINT_INTERVAL; // Show immediately on first impact
             }
+            this._updateHitBox();
             this.dirty = true;
         }
         return changed;
@@ -368,6 +524,10 @@ class WindowSnowCap {
             }
         }
         this.hasSnow = false;
+        if (this._hitActor) {
+            this._hitActor.visible = false;
+            this._hitActor.reactive = false;
+        }
         if (this.actor) this.actor.visible = false;
     }
 
@@ -377,7 +537,7 @@ class WindowSnowCap {
         if (this._dirtyTicks >= CAP_REPAINT_INTERVAL) {
             this.dirty = false;
             this._dirtyTicks = 0;
-            this.actor.queue_repaint();
+            this._drawingArea.queue_repaint();
         }
     }
 
@@ -470,11 +630,23 @@ class WindowSnowCap {
                 this._minimizedId = 0;
             }
         }
-        if (this.actor) {
+        if (this._hitActor) {
+            if (this._buttonPressId) {
+                this._hitActor.disconnect(this._buttonPressId);
+                this._buttonPressId = 0;
+            }
+            this._hitActor.destroy();
+            this._hitActor = null;
+        }
+        if (this._drawingArea) {
             if (this._repaintId) {
-                this.actor.disconnect(this._repaintId);
+                this._drawingArea.disconnect(this._repaintId);
                 this._repaintId = 0;
             }
+            this._drawingArea.destroy();
+            this._drawingArea = null;
+        }
+        if (this.actor) {
             const p = this.actor.get_parent();
             if (p === Main.layoutManager.uiGroup) {
                 Main.layoutManager.removeChrome(this.actor);
@@ -484,6 +656,7 @@ class WindowSnowCap {
             this.actor.destroy();
             this.actor = null;
         }
+        this._onGrab = null;
         this.metaWindow = null;
         this.windowActor = null;
     }
@@ -514,6 +687,8 @@ export class SnowManager {
         this._intensity = 60;
         this._accumulate = true;
         this._maxHeight = 10;
+        this._snowInteraction = true;
+        this._onSnowGrab = null;
 
         this.syncSettings();
     }
@@ -524,6 +699,13 @@ export class SnowManager {
 
     getWindowCaps() {
         return this._caps.values();
+    }
+
+    setGrabCallback(callback) {
+        this._onSnowGrab = callback;
+        for (const cap of this._caps.values()) {
+            cap.setInteractionEnabled(this._snowInteraction, this._onSnowGrab);
+        }
     }
 
     _getFlakeIcon() {
@@ -544,6 +726,7 @@ export class SnowManager {
         this._intensity = this._settings.get_int('snow-intensity');
         this._accumulate = this._settings.get_boolean('snow-accumulate');
         this._maxHeight = this._settings.get_int('snow-max-height');
+        this._snowInteraction = this._settings.get_boolean('snow-interaction');
 
         if (!shouldEnable) {
             if (this._enabled) {
@@ -562,6 +745,7 @@ export class SnowManager {
         } else {
             for (const cap of this._caps.values()) {
                 cap.setMaxHeight(this._maxHeight);
+                cap.setInteractionEnabled(this._snowInteraction, this._onSnowGrab);
             }
         }
     }
@@ -806,7 +990,10 @@ export class SnowManager {
 
                 let floorCap = this._caps.get(floorKey);
                 if (!floorCap) {
-                    floorCap = new WindowSnowCap(floorEntry, maxHeight, dockContainer, floorHiddenByMax);
+                    floorCap = new WindowSnowCap(
+                        floorEntry, maxHeight, dockContainer, floorHiddenByMax,
+                        this._snowInteraction, this._onSnowGrab
+                    );
                     this._caps.set(floorKey, floorCap);
                 } else {
                     floorCap.syncWithWindow(floorEntry, dockContainer, floorHiddenByMax);
@@ -826,7 +1013,10 @@ export class SnowManager {
                 const { win, key } = eligibleWindows[i];
                 let cap = this._caps.get(key);
                 if (!cap) {
-                    cap = new WindowSnowCap(win, maxHeight, dockContainer, forceBackground);
+                    cap = new WindowSnowCap(
+                        win, maxHeight, dockContainer, forceBackground,
+                        this._snowInteraction, this._onSnowGrab
+                    );
                     this._caps.set(key, cap);
                 } else {
                     const shed = cap.syncWithWindow(win, dockContainer, forceBackground);

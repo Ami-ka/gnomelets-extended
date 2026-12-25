@@ -91,6 +91,17 @@ export class SantaAI {
     }
 
     /**
+     * Called when Santa is hit by a snowball: knocks him off any edge he is climbing
+     * and applies a climb cooldown so he falls all the way down.
+     */
+    onKnockedOff() {
+        this.clearTransientState();
+        this._climbCooldown = 65;
+        this._jumpCooldown = 25;
+        this._deliveryCooldown = 0;
+    }
+
+    /**
      * Called whenever Santa lands on a window/dock/floor after falling or jumping.
      */
     onLanded(_landedOnWindow) {

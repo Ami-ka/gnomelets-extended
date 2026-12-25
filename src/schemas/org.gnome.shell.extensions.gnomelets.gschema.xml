@@ -134,5 +134,15 @@
       <summary>Max Snow Layer Height</summary>
       <description>Maximum thickness in pixels of the snow layer accumulated on window borders.</description>
     </key>
+    <key name="snow-interaction" type="b">
+      <default>true</default>
+      <summary>Interactive Snow</summary>
+      <description>Allow grabbing accumulated snow with the mouse to throw snowballs at Santas or roll big snowballs into snowmen.</description>
+    </key>
+    <key name="clear-snow-trigger" type="b">
+      <default>false</default>
+      <summary>Clear Snowballs and Snowmen</summary>
+      <description>Toggle this to remove all placed snowballs and built snowmen.</description>
+    </key>
   </schema>
 </schemalist>
