@@ -3,6 +3,7 @@ import St from 'gi://St';
 import Gio from 'gi://Gio';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import { gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import { RESOURCE_URI } from './utils.js';
 
@@ -34,7 +35,7 @@ export const GnomeletIndicator = GObject.registerClass(
             }, this);
 
             // Item: Re-spawn
-            this.respawnItem = new PopupMenu.PopupMenuItem('Re-spawn Gnomelets');
+            this.respawnItem = new PopupMenu.PopupMenuItem(_('Re-spawn Gnomelets'));
             this.respawnItem.connectObject('activate', () => {
                 this._manager._hardReset();
             }, this);
@@ -55,7 +56,7 @@ export const GnomeletIndicator = GObject.registerClass(
             this.menu.addMenuItem(this.snowToggleItem);
 
             // Item: Clear Snowballs & Snowmen
-            this.clearSnowItem = new PopupMenu.PopupMenuItem('Clear Snowballs & Snowmen');
+            this.clearSnowItem = new PopupMenu.PopupMenuItem(_('Clear Snowballs & Snowmen'));
             this.clearSnowItem.connectObject('activate', () => {
                 this._manager.clearSnowObjects();
             }, this);
@@ -64,7 +65,7 @@ export const GnomeletIndicator = GObject.registerClass(
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
             // Item: Settings
-            this.settingsItem = new PopupMenu.PopupMenuItem('Settings');
+            this.settingsItem = new PopupMenu.PopupMenuItem(_('Settings'));
             this.settingsItem.connectObject('activate', () => {
                 this._extension.openPreferences();
             }, this);
@@ -76,17 +77,17 @@ export const GnomeletIndicator = GObject.registerClass(
 
         _updateToggleLabel() {
             if (this._manager.isVisualizationEnabled) {
-                this.toggleItem.label.text = 'Disable Gnomelets';
+                this.toggleItem.label.text = _('Disable Gnomelets');
             } else {
-                this.toggleItem.label.text = 'Enable Gnomelets';
+                this.toggleItem.label.text = _('Enable Gnomelets');
             }
         }
 
         _updateSnowToggleLabel() {
             if (this._manager.isSnowEnabled) {
-                this.snowToggleItem.label.text = 'Disable Snowfall';
+                this.snowToggleItem.label.text = _('Disable Snowfall');
             } else {
-                this.snowToggleItem.label.text = 'Enable Snowfall';
+                this.snowToggleItem.label.text = _('Enable Snowfall');
             }
         }
 

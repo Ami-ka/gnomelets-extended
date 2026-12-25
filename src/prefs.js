@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 import GLib from 'gi://GLib';
 
-import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import { ExtensionPreferences, gettext as _ } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 const RESOURCE_PREFIX = '/org/gnome/Shell/Extensions/gnomelets';
 
@@ -24,10 +24,10 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // Character Selection Mode
         const spawnModeRow = new Adw.ComboRow({
-            title: 'Selection Mode',
-            subtitle: 'Random mix or exact count per character',
+            title: _('Selection Mode'),
+            subtitle: _('Random mix or exact count per character'),
             model: new Gtk.StringList({
-                strings: ['Random', 'Per Character'],
+                strings: [_('Random'), _('Per Character')],
             }),
         });
 
@@ -38,13 +38,13 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // Gnomelet Character Group
         const charExpander = new Adw.ExpanderRow({
-            title: 'Gnomelet Characters',
-            subtitle: 'Select which gnomelets to display',
+            title: _('Gnomelet Characters'),
+            subtitle: _('Select which gnomelets to display'),
         });
         group.add(charExpander);
 
         // Gnomelet Count Row (only shown in 'random' mode)
-        const countRow = new Adw.ActionRow({ title: 'Number of Gnomelets' });
+        const countRow = new Adw.ActionRow({ title: _('Number of Gnomelets') });
         const countSpin = new Gtk.SpinButton({
             adjustment: new Gtk.Adjustment({
                 lower: 1,
@@ -80,9 +80,23 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
             settings.set_value('gnomelet-character-counts', new GLib.Variant('a{si}', cleaned));
         };
 
+        const CHARACTER_LABELS = {
+            Bunny: _('Bunny'),
+            Elf: _('Elf'),
+            Kitten: _('Kitten'),
+            Mouse: _('Mouse'),
+            Puppy: _('Puppy'),
+            Rudolph: _('Rudolph'),
+            Santa: _('Santa'),
+            Snowman: _('Snowman'),
+            Squirrel: _('Squirrel'),
+            Tux: _('Tux'),
+        };
+        const getCharacterLabel = (type) => CHARACTER_LABELS[type] || type;
+
         const RATE_VALUES = ['low', 'medium', 'high', 'always'];
-        const RATE_LABELS = ['Low', 'Medium', 'High', 'Always'];
-        const PRIO_LABELS = ['1 (Highest)', '2 (High)', '3 (Normal)', '4 (Low)', '5 (Lowest)'];
+        const RATE_LABELS = [_('Low'), _('Medium'), _('High'), _('Always')];
+        const PRIO_LABELS = [_('1 (Highest)'), _('2 (High)'), _('3 (Normal)'), _('4 (Low)'), _('5 (Lowest)')];
 
         const readSpawnRules = () => {
             try {
@@ -123,12 +137,12 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         const formatRuleSubtitle = (rule) => {
             if (isDefaultRule(rule)) return '';
             const parts = [];
-            if (rule.maxCount > 0) parts.push(`Max: ${rule.maxCount}`);
+            if (rule.maxCount > 0) parts.push(_('Max: %d').replace('%d', rule.maxCount));
             if (rule.spawnRate !== 'medium') {
                 const label = RATE_LABELS[RATE_VALUES.indexOf(rule.spawnRate)] || rule.spawnRate;
-                parts.push(`Rate: ${label}`);
+                parts.push(_('Rate: %s').replace('%s', label));
             }
-            if (rule.priority !== 3) parts.push(`Priority: ${rule.priority}`);
+            if (rule.priority !== 3) parts.push(_('Priority: %d').replace('%d', rule.priority));
             return parts.join(' · ');
         };
 
@@ -154,9 +168,9 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
                         total += val;
                     }
                 }
-                charExpander.subtitle = `Set how many of each character to display (total: ${total})`;
+                charExpander.subtitle = _('Set how many of each character to display (total: %d)').replace('%d', total);
             } else {
-                charExpander.subtitle = 'Select characters and optional per-type limits, rates &amp; priorities';
+                charExpander.subtitle = _('Select characters and optional per-type limits, rates &amp; priorities');
             }
         };
 
@@ -234,8 +248,9 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
                     let spawnRules = readSpawnRules();
 
                     types.forEach(type => {
+                        const displayName = getCharacterLabel(type);
                         const row = new Adw.ActionRow({
-                            title: GLib.markup_escape_text(type, -1),
+                            title: GLib.markup_escape_text(displayName, -1),
                         });
 
                         const check = new Gtk.CheckButton({
@@ -255,7 +270,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
                         });
 
                         const popTitle = new Gtk.Label({
-                            label: `${type} Spawn Rules`,
+                            label: _('%s Spawn Rules').replace('%s', displayName),
                             xalign: 0,
                             css_classes: ['heading'],
                         });
@@ -267,7 +282,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
                         });
 
                         const maxLabel = new Gtk.Label({
-                            label: 'Max Count (0 = ∞)',
+                            label: _('Max Count (0 = ∞)'),
                             xalign: 0,
                         });
                         const maxSpin = new Gtk.SpinButton({
@@ -282,7 +297,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
                         });
 
                         const rateLabel = new Gtk.Label({
-                            label: 'Spawn Rate',
+                            label: _('Spawn Rate'),
                             xalign: 0,
                         });
                         const rateDrop = new Gtk.DropDown({
@@ -292,7 +307,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
                         });
 
                         const prioLabel = new Gtk.Label({
-                            label: 'Priority',
+                            label: _('Priority'),
                             xalign: 0,
                         });
                         const prioDrop = new Gtk.DropDown({
@@ -310,7 +325,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
                         popBox.append(grid);
 
                         const resetRuleBtn = new Gtk.Button({
-                            label: 'Reset to Defaults',
+                            label: _('Reset to Defaults'),
                             css_classes: ['flat'],
                             halign: Gtk.Align.END,
                         });
@@ -322,7 +337,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
                             popover,
                             valign: Gtk.Align.CENTER,
                             css_classes: ['flat'],
-                            tooltip_text: 'Configure max count, spawn rate, and priority',
+                            tooltip_text: _('Configure max count, spawn rate, and priority'),
                         });
 
                         let isSyncingPopover = false;
@@ -457,7 +472,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         updateModeUI();
 
         // Gnomelet Scale Row
-        const scaleRow = new Adw.ActionRow({ title: 'Gnomelet Size (px)' });
+        const scaleRow = new Adw.ActionRow({ title: _('Gnomelet Size (px)') });
         const scaleSpin = new Gtk.SpinButton({
             adjustment: new Gtk.Adjustment({
                 lower: 32,
@@ -472,10 +487,10 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // Scaling Filter Row
         const filterRow = new Adw.ComboRow({
-            title: 'Scaling Filter',
-            subtitle: 'Crisp preserves sharp pixel-art edges; Smooth applies linear filtering',
+            title: _('Scaling Filter'),
+            subtitle: _('Crisp preserves sharp pixel-art edges; Smooth applies linear filtering'),
             model: new Gtk.StringList({
-                strings: ['Crisp (Pixel Art)', 'Smooth (Linear)'],
+                strings: [_('Crisp (Pixel Art)'), _('Smooth (Linear)')],
             }),
         });
         const filterModes = ['crisp', 'smooth'];
@@ -490,7 +505,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         group.add(filterRow);
 
         // Jump Power Row
-        const jumpRow = new Adw.ActionRow({ title: 'Jump Power' });
+        const jumpRow = new Adw.ActionRow({ title: _('Jump Power') });
         const jumpSpin = new Gtk.SpinButton({
             adjustment: new Gtk.Adjustment({
                 lower: 10,
@@ -504,7 +519,7 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         group.add(jumpRow);
 
         // Spawn offset from top
-        const spawnOffsetRow = new Adw.ActionRow({ title: 'Spawn Offset from Top' });
+        const spawnOffsetRow = new Adw.ActionRow({ title: _('Spawn Offset from Top') });
         const spawnOffsetSpin = new Gtk.SpinButton({
             adjustment: new Gtk.Adjustment({ lower: 0, upper: 100, step_increment: 10 }),
             numeric: true,
@@ -516,10 +531,10 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // In Front of Maximized (mapped to floor-z-order)
         const zOrderRow = new Adw.ComboRow({
-            title: 'In Front of Maximized',
-            subtitle: 'Choose behavior regarding maximized windows',
+            title: _('In Front of Maximized'),
+            subtitle: _('Choose behavior regarding maximized windows'),
             model: new Gtk.StringList({
-                strings: ['Allow (Overlay)', 'Partial (Behind Focused)', 'Disallow (Behind Any)'],
+                strings: [_('Allow (Overlay)'), _('Partial (Behind Focused)'), _('Disallow (Behind Any)')],
             }),
         });
 
@@ -550,8 +565,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // Dock & Panel Support (mapped to dock-panel-support)
         const dockSupportRow = new Adw.ActionRow({
-            title: 'Dock &amp; Panel Support',
-            subtitle: 'Automatically detect Dash to Dock (Ubuntu Dock), Dash to Panel, Window List, and bottom panels',
+            title: _('Dock &amp; Panel Support'),
+            subtitle: _('Automatically detect Dash to Dock (Ubuntu Dock), Dash to Panel, Window List, and bottom panels'),
         });
         const dockSupportSwitch = new Gtk.Switch({
             valign: Gtk.Align.CENTER,
@@ -562,8 +577,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // In Front of Dock (mapped to dock-z-order)
         const dockZOrderRow = new Adw.ActionRow({
-            title: 'In Front of Dock',
-            subtitle: 'If enabled, gnomelets appear in front of "Dash to Dock (Ubuntu Dock)" or "Dash to Panel"',
+            title: _('In Front of Dock'),
+            subtitle: _('If enabled, gnomelets appear in front of "Dash to Dock (Ubuntu Dock)" or "Dash to Panel"'),
         });
         const dockZOrderSwitch = new Gtk.Switch({
             valign: Gtk.Align.CENTER,
@@ -575,8 +590,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // Allow Interaction
         const interactionRow = new Adw.ActionRow({
-            title: 'Allow Interaction',
-            subtitle: 'Enable dragging gnomelets with the mouse',
+            title: _('Allow Interaction'),
+            subtitle: _('Enable dragging gnomelets with the mouse'),
         });
         const interactionSwitch = new Gtk.Switch({
             valign: Gtk.Align.CENTER,
@@ -587,8 +602,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // Show Indicator
         const indicatorRow = new Adw.ActionRow({
-            title: 'Show Menu Indicator',
-            subtitle: 'Show the gnomelet menu in the top bar',
+            title: _('Show Menu Indicator'),
+            subtitle: _('Show the gnomelet menu in the top bar'),
         });
         const indicatorSwitch = new Gtk.Switch({
             valign: Gtk.Align.CENTER,
@@ -599,14 +614,14 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // Christmas & Santa Group
         const christmasGroup = new Adw.PreferencesGroup({
-            title: 'Christmas &amp; Santa',
-            description: 'Special holiday behavior when Santa is enabled',
+            title: _('Christmas &amp; Santa'),
+            description: _('Special holiday behavior when Santa is enabled'),
         });
         page.add(christmasGroup);
 
         const santaBehaviorRow = new Adw.ActionRow({
-            title: 'Santa Gift Delivery',
-            subtitle: 'Spawn mini Christmas trees for Santa to reach by jumping and climbing edges',
+            title: _('Santa Gift Delivery'),
+            subtitle: _('Spawn mini Christmas trees for Santa to reach by jumping and climbing edges'),
         });
         const santaBehaviorSwitch = new Gtk.Switch({
             valign: Gtk.Align.CENTER,
@@ -616,8 +631,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         christmasGroup.add(santaBehaviorRow);
 
         const treeCountRow = new Adw.ActionRow({
-            title: 'Number of Christmas Trees',
-            subtitle: 'How many mini trees appear at once when Santa is active',
+            title: _('Number of Christmas Trees'),
+            subtitle: _('How many mini trees appear at once when Santa is active'),
         });
         const treeCountSpin = new Gtk.SpinButton({
             adjustment: new Gtk.Adjustment({
@@ -633,14 +648,14 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
 
         // Snowfall Group
         const snowGroup = new Adw.PreferencesGroup({
-            title: 'Snowfall',
-            description: 'Optional falling snow and window-border snow accumulation',
+            title: _('Snowfall'),
+            description: _('Optional falling snow and window-border snow accumulation'),
         });
         page.add(snowGroup);
 
         const snowEnabledRow = new Adw.ActionRow({
-            title: 'Enable Snowfall',
-            subtitle: 'Let snowflakes fall gently across your desktop',
+            title: _('Enable Snowfall'),
+            subtitle: _('Let snowflakes fall gently across your desktop'),
         });
         const snowEnabledSwitch = new Gtk.Switch({
             valign: Gtk.Align.CENTER,
@@ -650,8 +665,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         snowGroup.add(snowEnabledRow);
 
         const snowIntensityRow = new Adw.ActionRow({
-            title: 'Snowfall Intensity',
-            subtitle: 'Number of snowflakes falling on screen',
+            title: _('Snowfall Intensity'),
+            subtitle: _('Number of snowflakes falling on screen'),
         });
         const snowIntensitySpin = new Gtk.SpinButton({
             adjustment: new Gtk.Adjustment({
@@ -666,8 +681,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         snowGroup.add(snowIntensityRow);
 
         const snowAccumulateRow = new Adw.ActionRow({
-            title: 'Accumulate Snow on Windows',
-            subtitle: 'Build up a snow layer along the top edges of open windows',
+            title: _('Accumulate Snow on Windows'),
+            subtitle: _('Build up a snow layer along the top edges of open windows'),
         });
         const snowAccumulateSwitch = new Gtk.Switch({
             valign: Gtk.Align.CENTER,
@@ -677,8 +692,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         snowGroup.add(snowAccumulateRow);
 
         const snowMaxHeightRow = new Adw.ActionRow({
-            title: 'Max Snow Layer Height (px)',
-            subtitle: 'Maximum thickness of the snow layer on window tops',
+            title: _('Max Snow Layer Height (px)'),
+            subtitle: _('Maximum thickness of the snow layer on window tops'),
         });
         const snowMaxHeightSpin = new Gtk.SpinButton({
             adjustment: new Gtk.Adjustment({
@@ -693,8 +708,8 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         snowGroup.add(snowMaxHeightRow);
 
         const snowInteractionRow = new Adw.ActionRow({
-            title: 'Interactive Snow (Snowballs &amp; Snowmen)',
-            subtitle: 'Grab accumulated snow to throw snowballs at Santas or roll big balls to build snowmen',
+            title: _('Interactive Snow (Snowballs &amp; Snowmen)'),
+            subtitle: _('Grab accumulated snow to throw snowballs at Santas or roll big balls to build snowmen'),
         });
         const snowInteractionSwitch = new Gtk.Switch({
             valign: Gtk.Align.CENTER,
@@ -704,11 +719,11 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         snowGroup.add(snowInteractionRow);
 
         const clearSnowRow = new Adw.ActionRow({
-            title: 'Clear Snowballs &amp; Snowmen',
-            subtitle: 'Remove all placed snowballs and built snowmen from the desktop',
+            title: _('Clear Snowballs &amp; Snowmen'),
+            subtitle: _('Remove all placed snowballs and built snowmen from the desktop'),
         });
         const clearSnowButton = new Gtk.Button({
-            label: 'Clear',
+            label: _('Clear'),
             valign: Gtk.Align.CENTER,
         });
         clearSnowButton.connect('clicked', () => {
@@ -719,12 +734,12 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         snowGroup.add(clearSnowRow);
 
         // Actions Group
-        const actionsGroup = new Adw.PreferencesGroup({ title: 'Actions' });
+        const actionsGroup = new Adw.PreferencesGroup({ title: _('Actions') });
         page.add(actionsGroup);
 
-        const respawnRow = new Adw.ActionRow({ title: 'Reset State' });
+        const respawnRow = new Adw.ActionRow({ title: _('Reset State') });
         const respawnButton = new Gtk.Button({
-            label: 'Respawn Gnomelets',
+            label: _('Respawn Gnomelets'),
             valign: Gtk.Align.CENTER,
         });
 

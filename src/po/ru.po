@@ -1,0 +1,383 @@
+# Russian translation for Gnomelets GNOME Shell Extension.
+# Copyright (C) 2026 Gnomelets contributors
+# This file is distributed under the same license as the Gnomelets package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: gnomelets\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-26 01:23+0500\n"
+"PO-Revision-Date: 2026-12-26 01:25+0500\n"
+"Last-Translator: Gnomelets\n"
+"Language-Team: Russian\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+#: src/indicator.js:38
+msgid "Re-spawn Gnomelets"
+msgstr "Перезапустить гномлетов"
+
+#: src/indicator.js:59
+msgid "Clear Snowballs & Snowmen"
+msgstr "Убрать снежки и снеговиков"
+
+#: src/indicator.js:68
+msgid "Settings"
+msgstr "Настройки"
+
+#: src/indicator.js:80
+msgid "Disable Gnomelets"
+msgstr "Отключить гномлетов"
+
+#: src/indicator.js:82
+msgid "Enable Gnomelets"
+msgstr "Включить гномлетов"
+
+#: src/indicator.js:88
+msgid "Disable Snowfall"
+msgstr "Выключить снегопад"
+
+#: src/indicator.js:90 src/prefs.js:657
+msgid "Enable Snowfall"
+msgstr "Включить снегопад"
+
+#: src/prefs.js:27
+msgid "Selection Mode"
+msgstr "Режим выбора"
+
+#: src/prefs.js:28
+msgid "Random mix or exact count per character"
+msgstr "Случайный набор или точное количество каждого персонажа"
+
+#: src/prefs.js:30
+msgid "Random"
+msgstr "Случайно"
+
+#: src/prefs.js:30
+msgid "Per Character"
+msgstr "По персонажам"
+
+#: src/prefs.js:41
+msgid "Gnomelet Characters"
+msgstr "Персонажи"
+
+#: src/prefs.js:42
+msgid "Select which gnomelets to display"
+msgstr "Выберите, каких персонажей отображать"
+
+#: src/prefs.js:47
+msgid "Number of Gnomelets"
+msgstr "Количество гномлетов"
+
+#: src/prefs.js:84
+msgid "Bunny"
+msgstr "Зайка"
+
+#: src/prefs.js:85
+msgid "Elf"
+msgstr "Эльф"
+
+#: src/prefs.js:86
+msgid "Kitten"
+msgstr "Котёнок"
+
+#: src/prefs.js:87
+msgid "Mouse"
+msgstr "Мышка"
+
+#: src/prefs.js:88
+msgid "Puppy"
+msgstr "Щенок"
+
+#: src/prefs.js:89
+msgid "Rudolph"
+msgstr "Рудольф"
+
+#: src/prefs.js:90
+msgid "Santa"
+msgstr "Дед Мороз"
+
+#: src/prefs.js:91
+msgid "Snowman"
+msgstr "Снеговик"
+
+#: src/prefs.js:92
+msgid "Squirrel"
+msgstr "Белка"
+
+#: src/prefs.js:93
+msgid "Tux"
+msgstr "Тукс"
+
+#: src/prefs.js:98
+msgid "Low"
+msgstr "Низкая"
+
+#: src/prefs.js:98
+msgid "Medium"
+msgstr "Средняя"
+
+#: src/prefs.js:98
+msgid "High"
+msgstr "Высокая"
+
+#: src/prefs.js:98
+msgid "Always"
+msgstr "Всегда"
+
+#: src/prefs.js:99
+msgid "1 (Highest)"
+msgstr "1 (Наивысший)"
+
+#: src/prefs.js:99
+msgid "2 (High)"
+msgstr "2 (Высокий)"
+
+#: src/prefs.js:99
+msgid "3 (Normal)"
+msgstr "3 (Обычный)"
+
+#: src/prefs.js:99
+msgid "4 (Low)"
+msgstr "4 (Низкий)"
+
+#: src/prefs.js:99
+msgid "5 (Lowest)"
+msgstr "5 (Самый низкий)"
+
+#: src/prefs.js:140
+#, javascript-format
+msgid "Max: %d"
+msgstr "Макс.: %d"
+
+#: src/prefs.js:143
+#, javascript-format
+msgid "Rate: %s"
+msgstr "Частота: %s"
+
+#: src/prefs.js:145
+#, javascript-format
+msgid "Priority: %d"
+msgstr "Приоритет: %d"
+
+#: src/prefs.js:171
+#, javascript-format
+msgid "Set how many of each character to display (total: %d)"
+msgstr "Укажите количество для каждого персонажа (всего: %d)"
+
+#: src/prefs.js:173
+msgid "Select characters and optional per-type limits, rates &amp; priorities"
+msgstr "Выберите персонажей и при желании задайте лимиты, частоту и приоритеты"
+
+#: src/prefs.js:273
+#, javascript-format
+msgid "%s Spawn Rules"
+msgstr "Правила появления: %s"
+
+#: src/prefs.js:285
+msgid "Max Count (0 = ∞)"
+msgstr "Макс. количество (0 = ∞)"
+
+#: src/prefs.js:300
+msgid "Spawn Rate"
+msgstr "Частота появления"
+
+#: src/prefs.js:310
+msgid "Priority"
+msgstr "Приоритет"
+
+#: src/prefs.js:328
+msgid "Reset to Defaults"
+msgstr "Сбросить по умолчанию"
+
+#: src/prefs.js:340
+msgid "Configure max count, spawn rate, and priority"
+msgstr "Настроить макс. количество, частоту появления и приоритет"
+
+#: src/prefs.js:475
+msgid "Gnomelet Size (px)"
+msgstr "Размер гномлетов (px)"
+
+#: src/prefs.js:490
+msgid "Scaling Filter"
+msgstr "Фильтр масштабирования"
+
+#: src/prefs.js:491
+msgid "Crisp preserves sharp pixel-art edges; Smooth applies linear filtering"
+msgstr "Чёткий сохраняет резкие пиксельные края; Плавный применяет линейную фильтрацию"
+
+#: src/prefs.js:493
+msgid "Crisp (Pixel Art)"
+msgstr "Чёткий (пиксель-арт)"
+
+#: src/prefs.js:493
+msgid "Smooth (Linear)"
+msgstr "Плавный (линейный)"
+
+#: src/prefs.js:508
+msgid "Jump Power"
+msgstr "Сила прыжка"
+
+#: src/prefs.js:522
+msgid "Spawn Offset from Top"
+msgstr "Отступ появления сверху"
+
+#: src/prefs.js:534
+msgid "In Front of Maximized"
+msgstr "Поверх развёрнутых окон"
+
+#: src/prefs.js:535
+msgid "Choose behavior regarding maximized windows"
+msgstr "Выберите поведение относительно развёрнутых окон"
+
+#: src/prefs.js:537
+msgid "Allow (Overlay)"
+msgstr "Разрешить (поверх)"
+
+#: src/prefs.js:537
+msgid "Partial (Behind Focused)"
+msgstr "Частично (за активным)"
+
+#: src/prefs.js:537
+msgid "Disallow (Behind Any)"
+msgstr "Запретить (за любым)"
+
+#: src/prefs.js:568
+msgid "Dock &amp; Panel Support"
+msgstr "Поддержка дока и панелей"
+
+#: src/prefs.js:569
+msgid ""
+"Automatically detect Dash to Dock (Ubuntu Dock), Dash to Panel, Window List, "
+"and bottom panels"
+msgstr ""
+"Автоматически определять Dash to Dock (Ubuntu Dock), Dash to Panel, список окон "
+"и нижние панели"
+
+#: src/prefs.js:580
+msgid "In Front of Dock"
+msgstr "Поверх дока"
+
+#: src/prefs.js:581
+msgid ""
+"If enabled, gnomelets appear in front of \"Dash to Dock (Ubuntu Dock)\" or "
+"\"Dash to Panel\""
+msgstr ""
+"Если включено, гномлеты отображаются поверх «Dash to Dock (Ubuntu Dock)» или "
+"«Dash to Panel»"
+
+#: src/prefs.js:593
+msgid "Allow Interaction"
+msgstr "Разрешить взаимодействие"
+
+#: src/prefs.js:594
+msgid "Enable dragging gnomelets with the mouse"
+msgstr "Разрешить перетаскивать гномлетов и ёлочки мышью"
+
+#: src/prefs.js:605
+msgid "Show Menu Indicator"
+msgstr "Показывать индикатор в верхней панели"
+
+#: src/prefs.js:606
+msgid "Show the gnomelet menu in the top bar"
+msgstr "Показывать значок меню расширения в верхней панели"
+
+#: src/prefs.js:617
+msgid "Christmas &amp; Santa"
+msgstr "Новый год и Дед Мороз"
+
+#: src/prefs.js:618
+msgid "Special holiday behavior when Santa is enabled"
+msgstr "Особое праздничное поведение, когда включён Дед Мороз"
+
+#: src/prefs.js:623
+msgid "Santa Gift Delivery"
+msgstr "Доставка подарков Дедом Морозом"
+
+#: src/prefs.js:624
+msgid ""
+"Spawn mini Christmas trees for Santa to reach by jumping and climbing edges"
+msgstr ""
+"Появляются мини-ёлочки, к которым Дед Мороз добирается прыжками и карабкаясь по краям"
+
+#: src/prefs.js:634
+msgid "Number of Christmas Trees"
+msgstr "Количество ёлочек"
+
+#: src/prefs.js:635
+msgid "How many mini trees appear at once when Santa is active"
+msgstr "Сколько мини-ёлочек одновременно появляется, когда активен Дед Мороз"
+
+#: src/prefs.js:651
+msgid "Snowfall"
+msgstr "Снегопад"
+
+#: src/prefs.js:652
+msgid "Optional falling snow and window-border snow accumulation"
+msgstr "Падающий снег и накопление сугробов на верхних краях окон"
+
+#: src/prefs.js:658
+msgid "Let snowflakes fall gently across your desktop"
+msgstr "Включить падающие снежинки на рабочем столе"
+
+#: src/prefs.js:668
+msgid "Snowfall Intensity"
+msgstr "Интенсивность снегопада"
+
+#: src/prefs.js:669
+msgid "Number of snowflakes falling on screen"
+msgstr "Количество снежинок на экране"
+
+#: src/prefs.js:684
+msgid "Accumulate Snow on Windows"
+msgstr "Накапливать снег на окнах"
+
+#: src/prefs.js:685
+msgid "Build up a snow layer along the top edges of open windows"
+msgstr "Образовывать снежный слой вдоль верхних краёв открытых окон"
+
+#: src/prefs.js:695
+msgid "Max Snow Layer Height (px)"
+msgstr "Макс. высота слоя снега (px)"
+
+#: src/prefs.js:696
+msgid "Maximum thickness of the snow layer on window tops"
+msgstr "Максимальная толщина снежного слоя на верхних краях окон"
+
+#: src/prefs.js:711
+msgid "Interactive Snow (Snowballs &amp; Snowmen)"
+msgstr "Интерактивный снег (снежки и снеговики)"
+
+#: src/prefs.js:712
+msgid ""
+"Grab accumulated snow to throw snowballs at Santas or roll big balls to "
+"build snowmen"
+msgstr ""
+"Берите снег мышью, чтобы кидать снежки в Дедов Морозов или скатывать большие шары для снеговиков"
+
+#: src/prefs.js:722
+msgid "Clear Snowballs &amp; Snowmen"
+msgstr "Убрать снежки и снеговиков"
+
+#: src/prefs.js:723
+msgid "Remove all placed snowballs and built snowmen from the desktop"
+msgstr "Удалить все снежки и слепленных снеговиков с рабочего стола"
+
+#: src/prefs.js:726
+msgid "Clear"
+msgstr "Очистить"
+
+#: src/prefs.js:737
+msgid "Actions"
+msgstr "Действия"
+
+#: src/prefs.js:740
+msgid "Reset State"
+msgstr "Сбросить состояние"
+
+#: src/prefs.js:742
+msgid "Respawn Gnomelets"
+msgstr "Перезапустить гномлетов"

@@ -7,7 +7,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 SRC_DIR="$PROJECT_ROOT/src"
 
-FILES_TO_INSTALL="extension.js prefs.js metadata.json schemas gnomelets.gresource manager.js gnomelet.js indicator.js utils.js snow.js snowInteraction.js christmasProps.js santaAI.js climbController.js"
+FILES_TO_INSTALL="extension.js prefs.js metadata.json schemas locale gnomelets.gresource manager.js gnomelet.js indicator.js utils.js snow.js snowInteraction.js christmasProps.js santaAI.js climbController.js"
 ZIP_MODE=false
 
 # Check for --zip argument
@@ -24,6 +24,19 @@ glib-compile-schemas "$SRC_DIR/schemas/" || exit 1
 # 2. Compile GResources
 echo "📦 Compiling GResources..."
 glib-compile-resources --sourcedir="$SRC_DIR" --target="$SRC_DIR/gnomelets.gresource" "$SRC_DIR/gnomelets.gresource.xml" || exit 1
+
+# 3. Compile Translations
+if [ -d "$SRC_DIR/po" ] && command -v msgfmt >/dev/null 2>&1; then
+    echo "🌐 Compiling translations..."
+    for po_file in "$SRC_DIR/po/"*.po; do
+        [ -f "$po_file" ] || continue
+        lang="$(basename "$po_file" .po)"
+        mkdir -p "$SRC_DIR/locale/$lang/LC_MESSAGES"
+        msgfmt -o "$SRC_DIR/locale/$lang/LC_MESSAGES/gnomelets.mo" "$po_file" || exit 1
+    done
+elif [ ! -d "$SRC_DIR/locale" ]; then
+    echo "⚠️ msgfmt not found and no precompiled locale/ directory exists; translations skipped."
+fi
 
 # Move to source directory to simplify file operations
 cd "$SRC_DIR" || exit

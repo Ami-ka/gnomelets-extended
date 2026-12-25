@@ -6,6 +6,7 @@
     "paypal": "MCastaldo"
   },
   "settings-schema": "org.gnome.shell.extensions.gnomelets",
+  "gettext-domain": "gnomelets",
   "shell-version": [
     "45",
     "46",

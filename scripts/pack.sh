@@ -16,6 +16,16 @@ fi
 echo "📦 Compiling GResources..."
 glib-compile-resources --sourcedir="$SRC_DIR" --target="$SRC_DIR/gnomelets.gresource" "$SRC_DIR/gnomelets.gresource.xml" || exit 1
 
+echo "🌐 Compiling translations..."
+if [ -d "$SRC_DIR/po" ] && command -v msgfmt >/dev/null 2>&1; then
+    for po_file in "$SRC_DIR/po/"*.po; do
+        [ -f "$po_file" ] || continue
+        lang="$(basename "$po_file" .po)"
+        mkdir -p "$SRC_DIR/locale/$lang/LC_MESSAGES"
+        msgfmt -o "$SRC_DIR/locale/$lang/LC_MESSAGES/gnomelets.mo" "$po_file" || exit 1
+    done
+fi
+
 echo "📦 Packaging from $SRC_DIR..."
 
 # Zip the extension files from src
@@ -25,6 +35,7 @@ zip -r "$ZIP_NAME" extension.js \
     metadata.json \
     prefs.js \
     schemas/org.gnome.shell.extensions.gnomelets.gschema.xml \
+    locale \
     gnomelets.gresource \
     manager.js \
     gnomelet.js \
