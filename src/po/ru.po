@@ -358,6 +358,24 @@ msgid ""
 msgstr ""
 "Берите снег мышью, чтобы кидать снежки в Дедов Морозов или скатывать большие шары для снеговиков"
 
+msgid "Character Snowball Fight"
+msgstr "Игра в снежки между персонажами"
+
+msgid "Let characters (except Santa) occasionally throw snowballs at each other"
+msgstr "Персонажи (кроме Дедов Морозов) время от времени кидают друг в друга снежки"
+
+msgid "Snowball Throw Interval (sec)"
+msgstr "Интервал бросков снежков (сек)"
+
+msgid "Approximate delay in seconds between throws per character"
+msgstr "Примерная пауза в секундах между бросками каждого персонажа"
+
+msgid "Allow Targeting Santa"
+msgstr "Разрешить кидать в Дедов Морозов"
+
+msgid "Let other characters throw snowballs at Santas too"
+msgstr "Разрешить другим персонажам также кидать снежки в Дедов Морозов"
+
 #: src/prefs.js:722
 msgid "Clear Snowballs &amp; Snowmen"
 msgstr "Убрать снежки и снеговиков"

@@ -718,6 +718,47 @@ export default class DesktopGnomeletsPreferences extends ExtensionPreferences {
         snowInteractionRow.add_suffix(snowInteractionSwitch);
         snowGroup.add(snowInteractionRow);
 
+        const snowballFightRow = new Adw.ActionRow({
+            title: _('Character Snowball Fight'),
+            subtitle: _('Let characters (except Santa) occasionally throw snowballs at each other'),
+        });
+        const snowballFightSwitch = new Gtk.Switch({
+            valign: Gtk.Align.CENTER,
+        });
+        settings.bind('snowball-fight-enabled', snowballFightSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
+        snowballFightRow.add_suffix(snowballFightSwitch);
+        snowGroup.add(snowballFightRow);
+
+        const snowballIntervalRow = new Adw.ActionRow({
+            title: _('Snowball Throw Interval (sec)'),
+            subtitle: _('Approximate delay in seconds between throws per character'),
+        });
+        const snowballIntervalSpin = new Gtk.SpinButton({
+            adjustment: new Gtk.Adjustment({
+                lower: 3,
+                upper: 120,
+                step_increment: 1,
+            }),
+            numeric: true,
+            valign: Gtk.Align.CENTER,
+        });
+        settings.bind('snowball-fight-interval', snowballIntervalSpin, 'value', Gio.SettingsBindFlags.DEFAULT);
+        settings.bind('snowball-fight-enabled', snowballIntervalRow, 'sensitive', Gio.SettingsBindFlags.GET);
+        snowballIntervalRow.add_suffix(snowballIntervalSpin);
+        snowGroup.add(snowballIntervalRow);
+
+        const targetSantaRow = new Adw.ActionRow({
+            title: _('Allow Targeting Santa'),
+            subtitle: _('Let other characters throw snowballs at Santas too'),
+        });
+        const targetSantaSwitch = new Gtk.Switch({
+            valign: Gtk.Align.CENTER,
+        });
+        settings.bind('snowball-fight-target-santa', targetSantaSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
+        settings.bind('snowball-fight-enabled', targetSantaRow, 'sensitive', Gio.SettingsBindFlags.GET);
+        targetSantaRow.add_suffix(targetSantaSwitch);
+        snowGroup.add(targetSantaRow);
+
         const clearSnowRow = new Adw.ActionRow({
             title: _('Clear Snowballs &amp; Snowmen'),
             subtitle: _('Remove all placed snowballs and built snowmen from the desktop'),

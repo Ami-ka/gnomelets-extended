@@ -385,6 +385,9 @@ class Snowball {
         this.vy = 0;
         this.state = 'HELD'; // 'HELD' | 'FLYING' | 'RESTING'
         this.expired = false;
+        this.ignoreTarget = null;
+        this.ignoreTicks = 0;
+        this.ignoreSantas = false;
 
         this._popTicks = 0;
         this._wasLarge = this.isLarge;
@@ -645,11 +648,14 @@ class Snowball {
         this.centerY += this.vy;
 
         // Check swept collision against Gnomelets (especially climbing Santas!)
+        if (this.ignoreTicks > 0) this.ignoreTicks--;
         const speed = Math.hypot(this.vx, this.vy);
         if (speed >= 2.5 && gnomelets && gnomelets.length > 0) {
             for (let i = 0; i < gnomelets.length; i++) {
                 const g = gnomelets[i];
                 if (!g || !g.actor || g._state === 'DRAGGING') continue;
+                if (this.ignoreTicks > 0 && g === this.ignoreTarget) continue;
+                if (this.ignoreSantas && g._typeName === 'Santa') continue;
 
                 const hit = segmentIntersectsExpandedRect(
                     prevX, prevY, this.centerX, this.centerY,
@@ -1292,6 +1298,51 @@ export class SnowInteractionManager {
         if (this._onSpawnSnowman) {
             this._onSpawnSnowman(centerX, feetY);
         }
+    }
+
+    /**
+     * Throws a snowball from an NPC gnomelet toward another gnomelet using
+     * discrete ballistic aiming (matching SNOWBALL_GRAVITY and 0.99 air drag).
+     * Independent of manual snow-interaction setting.
+     */
+    throwSnowballAt(thrower, target, allowTargetSanta = false) {
+        if (!thrower?.actor || !target?.actor) return false;
+
+        // Enforce soft cap by removing oldest resting snowball (skip if all balls are flying/held)
+        while (this._snowballs.length >= MAX_SNOWBALLS) {
+            const oldestIdx = this._snowballs.findIndex(b => b.state === 'RESTING');
+            if (oldestIdx === -1) return false;
+            const [oldest] = this._snowballs.splice(oldestIdx, 1);
+            oldest.destroy();
+        }
+
+        const throwerCx = thrower._x + thrower._displayW * 0.5;
+        const targetCx = target._x + target._displayW * 0.5;
+        const targetCy = target._y + target._displayH * 0.45;
+        const dir = targetCx >= throwerCx ? 1 : -1;
+
+        const sx = throwerCx + dir * (thrower._displayW * 0.28);
+        const sy = thrower._y + thrower._displayH * 0.42;
+        const dx = targetCx - sx;
+        const dy = targetCy - sy;
+
+        const ticks = Math.max(10, Math.min(28, Math.round(Math.abs(dx) / 14)));
+        const dragSum = (1 - Math.pow(0.99, ticks)) / 0.01;
+        const vx = Math.max(-MAX_THROW_SPEED, Math.min(MAX_THROW_SPEED, dx / dragSum));
+        const vy = Math.max(-24, Math.min(18, (dy - 0.5 * SNOWBALL_GRAVITY * ticks * (ticks + 1)) / ticks));
+
+        const radius = getSmallBallRadius(this._settings);
+        const ball = new Snowball(sx, sy, radius, this._settings, this._ballCallbacks());
+        ball.vx = vx;
+        ball.vy = vy;
+        ball.ignoreTarget = thrower;
+        ball.ignoreTicks = 10;
+        ball.ignoreSantas = !allowTargetSanta;
+        ball.setState('FLYING');
+
+        this._snowballs.push(ball);
+        this._particles.burst(sx, sy, 4, 0.42);
+        return true;
     }
 
     update(windows, forceBackground, dockContainer, floorYByMonitor, gnomelets) {

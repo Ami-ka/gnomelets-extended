@@ -144,5 +144,20 @@
       <summary>Clear Snowballs and Snowmen</summary>
       <description>Toggle this to remove all placed snowballs and built snowmen.</description>
     </key>
+    <key name="snowball-fight-enabled" type="b">
+      <default>true</default>
+      <summary>Character Snowball Fight</summary>
+      <description>Allow characters (except Santa) to occasionally throw snowballs at each other.</description>
+    </key>
+    <key name="snowball-fight-interval" type="i">
+      <default>20</default>
+      <summary>Snowball Throw Interval (seconds)</summary>
+      <description>Approximate interval in seconds between snowball throws for each character.</description>
+    </key>
+    <key name="snowball-fight-target-santa" type="b">
+      <default>false</default>
+      <summary>Allow Targeting Santa</summary>
+      <description>If enabled, other characters may also throw snowballs at Santas.</description>
+    </key>
   </schema>
 </schemalist>

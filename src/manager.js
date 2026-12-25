@@ -90,6 +90,15 @@ export const GnomeletManager = GObject.registerClass(
             this._floorMode = this._settings.get_string('floor-z-order');
             this._dockPanelSupport = this._settings.get_boolean('dock-panel-support');
             this._santaBehaviorEnabled = this._settings.get_boolean('santa-christmas-behavior');
+            this._snowballFightEnabled = this._settings.get_boolean('snowball-fight-enabled');
+            this._snowballFightInterval = this._settings.get_int('snowball-fight-interval');
+            this._snowballFightTargetSanta = this._settings.get_boolean('snowball-fight-target-santa');
+
+            // Autonomous NPC snowball fight scheduler
+            this._tickCounter = 0;
+            this._throwCooldowns = new WeakMap(); // Gnomelet -> readyAtTick
+            this._globalThrowCooldown = 100; // Brief startup grace period (~5s)
+            this._pendingThrow = null; // { thrower, target, ticksLeft }
 
             // Event-driven dock & bottom-panel floor cache (rebuilt only on shell layout events)
             this._dockCacheDirty = true;
@@ -812,6 +821,19 @@ export const GnomeletManager = GObject.registerClass(
                 this._syncTimerState();
             } else if (key === 'clear-snow-trigger') {
                 this.clearSnowObjects();
+            } else if (key === 'snowball-fight-enabled') {
+                this._snowballFightEnabled = this._settings.get_boolean('snowball-fight-enabled');
+                if (!this._snowballFightEnabled) {
+                    this._pendingThrow = null;
+                }
+            } else if (key === 'snowball-fight-interval') {
+                this._snowballFightInterval = this._settings.get_int('snowball-fight-interval');
+                const maxGlobal = Math.max(40, Math.round(this._getSnowballIntervalTicks() * 0.45));
+                if (this._globalThrowCooldown > maxGlobal) {
+                    this._globalThrowCooldown = maxGlobal;
+                }
+            } else if (key === 'snowball-fight-target-santa') {
+                this._snowballFightTargetSanta = this._settings.get_boolean('snowball-fight-target-santa');
             } else if (key === 'santa-christmas-behavior' || key === 'christmas-tree-count') {
                 this._santaBehaviorEnabled = this._settings.get_boolean('santa-christmas-behavior');
                 if (this._christmasProps) this._christmasProps.syncState();
@@ -849,6 +871,7 @@ export const GnomeletManager = GObject.registerClass(
             this._settings.disconnectObject(this);
             this._destroyGnomelets();
             this._destroyCraftedSnowmen();
+            this._pendingThrow = null;
             if (this._christmasProps) {
                 this._christmasProps.destroy();
                 this._christmasProps = null;
@@ -961,6 +984,105 @@ export const GnomeletManager = GObject.registerClass(
             if (this._snowManager) this._snowManager.clearAccumulation();
             if (this._snowInteraction) this._snowInteraction.clear();
             this._destroyCraftedSnowmen();
+            this._pendingThrow = null;
+        }
+
+        _getSnowballIntervalTicks() {
+            return Math.max(3, Math.min(120, this._snowballFightInterval || 20)) * 20;
+        }
+
+        _updateSnowballFight(participants) {
+            if (!this._snowballFightEnabled || !this._snowInteraction || participants.length < 2) {
+                this._pendingThrow = null;
+                return;
+            }
+
+            // Finish an in-progress brief wind-up animation
+            if (this._pendingThrow) {
+                const { thrower, target } = this._pendingThrow;
+                const validThrower = thrower?.actor &&
+                    thrower._typeName !== 'Santa' &&
+                    (thrower._state === State.WALKING || thrower._state === State.IDLE) &&
+                    participants.includes(thrower);
+                const validTarget = target?.actor &&
+                    target._state !== State.DRAGGING &&
+                    (this._snowballFightTargetSanta || target._typeName !== 'Santa') &&
+                    participants.includes(target);
+
+                if (!validThrower || !validTarget) {
+                    this._pendingThrow = null;
+                    return;
+                }
+
+                const throwerCx = thrower._x + thrower._displayW * 0.5;
+                const targetCx = target._x + target._displayW * 0.5;
+                thrower._vx = 0;
+                thrower._savedFacing = targetCx >= throwerCx;
+                this._pendingThrow.ticksLeft--;
+
+                if (this._pendingThrow.ticksLeft <= 0) {
+                    const thrown = this._snowInteraction.throwSnowballAt(
+                        thrower, target, this._snowballFightTargetSanta
+                    );
+                    this._pendingThrow = null;
+                    if (thrown) {
+                        const baseTicks = this._getSnowballIntervalTicks();
+                        const perChar = Math.round(baseTicks * (0.75 + Math.random() * 0.6));
+                        const globalMin = Math.max(20, Math.round(baseTicks * 0.22));
+                        const globalMax = Math.max(40, Math.round(baseTicks * 0.45));
+                        this._throwCooldowns.set(thrower, this._tickCounter + perChar);
+                        this._globalThrowCooldown = globalMin + Math.floor(Math.random() * (globalMax - globalMin + 1));
+                    } else {
+                        this._globalThrowCooldown = 25;
+                    }
+                }
+                return;
+            }
+
+            if (this._globalThrowCooldown > 0) {
+                this._globalThrowCooldown--;
+                return;
+            }
+
+            // Pick a ready non-Santa thrower
+            const throwers = participants.filter(g => {
+                if (!g?.actor || g._typeName === 'Santa') return false;
+                if (g._state !== State.WALKING && g._state !== State.IDLE) return false;
+                const readyAt = this._throwCooldowns.get(g) || 0;
+                return this._tickCounter >= readyAt;
+            });
+
+            if (throwers.length === 0) {
+                this._globalThrowCooldown = 20;
+                return;
+            }
+
+            // Shuffle throwers lightly so everyone gets a turn
+            const thrower = throwers[Math.floor(Math.random() * throwers.length)];
+            const tx = thrower._x + thrower._displayW * 0.5;
+            const ty = thrower._y + thrower._displayH * 0.5;
+
+            const candidates = participants.filter(other => {
+                if (!other?.actor || other === thrower) return false;
+                if (other._state === State.DRAGGING) return false;
+                if (!this._snowballFightTargetSanta && other._typeName === 'Santa') return false;
+                const ox = other._x + other._displayW * 0.5;
+                const oy = other._y + other._displayH * 0.5;
+                const dist = Math.hypot(ox - tx, oy - ty);
+                return dist >= 65 && dist <= 560;
+            });
+
+            if (candidates.length === 0) {
+                this._globalThrowCooldown = 20;
+                return;
+            }
+
+            const target = candidates[Math.floor(Math.random() * candidates.length)];
+            thrower._state = State.IDLE;
+            thrower._vx = 0;
+            thrower._idleTimer = Math.max(thrower._idleTimer || 0, 14);
+            thrower._savedFacing = (target._x + target._displayW * 0.5) >= tx;
+            this._pendingThrow = { thrower, target, ticksLeft: 6 };
         }
 
         _packResource(typeName, res) {
@@ -1790,25 +1912,34 @@ export const GnomeletManager = GObject.registerClass(
                     this._snowManager.update(this._windows, forceBackground, dockContainer, maximizedMonitors, floorYByMonitor);
                 }
 
+                this._tickCounter++;
+
                 if (this._craftedSnowmen.length > 0) {
                     for (let sm of this._craftedSnowmen) {
                         sm.update(this._windows, forceBackground, dockContainer, null, floorYByMonitor);
                     }
                 }
 
+                const participants = this._isPaused
+                    ? this._craftedSnowmen
+                    : (this._craftedSnowmen.length > 0
+                        ? [...this._gnomelets, ...this._craftedSnowmen]
+                        : this._gnomelets);
+
+                if (this._snowballFightEnabled && this._snowInteraction) {
+                    this._updateSnowballFight(participants);
+                }
+
                 if (this._snowInteraction &&
-                    ((this._snowManager && this._snowManager.enabled) || this._snowInteraction.hasActiveObjects())) {
-                    const targets = this._isPaused
-                        ? this._craftedSnowmen
-                        : (this._craftedSnowmen.length > 0
-                            ? [...this._gnomelets, ...this._craftedSnowmen]
-                            : this._gnomelets);
+                    ((this._snowManager && this._snowManager.enabled) ||
+                     this._snowInteraction.hasActiveObjects() ||
+                     this._snowballFightEnabled)) {
                     this._snowInteraction.update(
                         this._windows,
                         forceBackground,
                         dockContainer,
                         floorYByMonitor,
-                        targets
+                        participants
                     );
                 }
 
