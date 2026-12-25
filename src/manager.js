@@ -12,6 +12,8 @@ import { SnowInteractionManager } from './snowInteraction.js';
 import { ChristmasPropsManager } from './christmasProps.js';
 import {
     RESOURCE_URI,
+    State,
+    WALK_SPEED,
     isWindowMaximized,
     isWindowActorDestroyed,
     resolveEffectiveFocusWindow,
@@ -19,6 +21,8 @@ import {
     createImageContentFromPixbuf,
     UPDATE_INTERVAL_MS,
 } from './utils.js';
+
+const MAX_CRAFTED_SNOWMEN = 10;
 
 const VALID_SPAWN_RATES = new Set(['low', 'medium', 'high', 'always']);
 const SPAWN_RATE_WEIGHTS = {
@@ -65,6 +69,7 @@ export const GnomeletManager = GObject.registerClass(
         _init(settings) {
             super._init();
             this._gnomelets = [];
+            this._craftedSnowmen = [];
             this._settings = settings;
             this._windows = [];
             this._timerId = 0;
@@ -412,6 +417,160 @@ export const GnomeletManager = GObject.registerClass(
         }
 
         /**
+         * Loads a single character type's frames and animations asynchronously.
+         * Shared by initial spawn and crafted Snowman spawning.
+         */
+        async _loadTypeAsync(typeName) {
+            if (this._resources[typeName] || this._failedTypes.has(typeName)) return;
+            if (this._loadingTypes.has(typeName)) {
+                return this._loadingTypes.get(typeName);
+            }
+
+            const promise = new Promise((resolve) => {
+                this._resolveImageFolderAsync(typeName, async (typeDir) => {
+                    if (!this._cancellable || this._cancellable.is_cancelled()) {
+                        resolve();
+                        return;
+                    }
+                    if (!typeDir) {
+                        this._failedTypes.add(typeName);
+                        resolve();
+                        return;
+                    }
+
+                    const entries = await this._listDirectoryChildrenAsync(typeDir);
+                    if (!this._cancellable || this._cancellable.is_cancelled()) {
+                        resolve();
+                        return;
+                    }
+
+                    const stateSubdirs = new Map(); // canonical state -> dirName
+                    const flatPngSet = new Set();
+                    let hasAnimConfig = false;
+
+                    for (const entry of entries) {
+                        const lower = entry.name.toLowerCase();
+                        if (entry.isDir) {
+                            const canonical = SUBDIR_STATE_MAP[lower];
+                            if (canonical) {
+                                // Prefer explicit `climb_up` over `climb` alias if both exist
+                                if (!stateSubdirs.has(canonical) || lower === canonical) {
+                                    stateSubdirs.set(canonical, entry.name);
+                                }
+                            }
+                        } else if (lower === 'animation.json') {
+                            hasAnimConfig = true;
+                        } else if (lower.endsWith('.png')) {
+                            flatPngSet.add(entry.name);
+                        }
+                    }
+
+                    let frameW = 0;
+                    let frameH = 0;
+                    let firstValidFrame = null;
+
+                    const recordDims = (res) => {
+                        if (res && res.valid) {
+                            if (frameW === 0) {
+                                frameW = res.w;
+                                frameH = res.h;
+                            }
+                            if (!firstValidFrame) firstValidFrame = res.content;
+                        }
+                    };
+
+                    // 1. Load flat legacy frames 0..15.png if present
+                    const frames = new Array(16).fill(null);
+                    const flatPromises = [];
+                    for (let i = 0; i < 16; i++) {
+                        const fname = `${i}.png`;
+                        if (flatPngSet.has(fname)) {
+                            flatPromises.push(
+                                this._loadPngFileAsync(typeDir.get_child(fname)).then((res) => {
+                                    if (res && res.valid) {
+                                        frames[i] = res.content;
+                                        recordDims(res);
+                                    }
+                                })
+                            );
+                        }
+                    }
+
+                    // 2. Load any per-state subdirectories (overrides/augments flat frames)
+                    const subdirFrames = {};
+                    const subdirPromises = [];
+                    for (const [stateKey, dirName] of stateSubdirs.entries()) {
+                        subdirPromises.push((async () => {
+                            const subDir = typeDir.get_child(dirName);
+                            const subEntries = await this._listDirectoryChildrenAsync(subDir);
+                            if (!this._cancellable || this._cancellable.is_cancelled()) return;
+
+                            const pngNames = subEntries
+                                .filter(e => !e.isDir && e.name.toLowerCase().endsWith('.png'))
+                                .map(e => e.name)
+                                .sort(naturalCompare)
+                                .slice(0, MAX_FRAMES_PER_STATE);
+
+                            const loaded = await Promise.all(
+                                pngNames.map(n => this._loadPngFileAsync(subDir.get_child(n)))
+                            );
+                            if (!this._cancellable || this._cancellable.is_cancelled()) return;
+
+                            const validContents = [];
+                            for (const r of loaded) {
+                                if (r && r.valid) {
+                                    validContents.push(r.content);
+                                    recordDims(r);
+                                }
+                            }
+                            if (validContents.length > 0) {
+                                subdirFrames[stateKey] = validContents;
+                            }
+                        })());
+                    }
+
+                    const animConfigPromise = hasAnimConfig
+                        ? this._loadAnimConfigAsync(typeDir)
+                        : Promise.resolve({});
+
+                    const [, , animConfig] = await Promise.all([
+                        Promise.all(flatPromises),
+                        Promise.all(subdirPromises),
+                        animConfigPromise,
+                    ]);
+
+                    if (!this._cancellable || this._cancellable.is_cancelled()) {
+                        resolve();
+                        return;
+                    }
+
+                    const legacyAnims = this._buildLegacyAnimations(frames);
+                    const mergedRaw = { ...legacyAnims, ...subdirFrames };
+                    const { animations, canClimb } = this._finalizeAnimations(mergedRaw, firstValidFrame);
+
+                    if (firstValidFrame && frameW > 0 && frameH > 0) {
+                        this._resources[typeName] = {
+                            frames,
+                            animations,
+                            animConfig,
+                            canClimb,
+                            w: frameW,
+                            h: frameH,
+                        };
+                    } else {
+                        this._failedTypes.add(typeName);
+                    }
+                    resolve();
+                });
+            }).finally(() => {
+                this._loadingTypes.delete(typeName);
+            });
+
+            this._loadingTypes.set(typeName, promise);
+            return promise;
+        }
+
+        /**
          * Loads resources and spawns gnomelets.
          * Supports both flat numbered PNGs (0..15.png) and per-state subdirectories
          * (walk/, idle/, jump/, fall/, drag/, climb/ or climb_up/, climb_down/, mantle/,
@@ -420,158 +579,8 @@ export const GnomeletManager = GObject.registerClass(
         async _loadResourcesAndSpawn(hardReset = false, syncDiffOnly = false) {
             let types = this._getDesiredTypesList();
 
-            const loadType = async (typeName) => {
-                if (this._resources[typeName] || this._failedTypes.has(typeName)) return; // Already loaded or missing
-                if (this._loadingTypes.has(typeName)) {
-                    return this._loadingTypes.get(typeName);
-                }
-
-                const promise = new Promise((resolve) => {
-                    this._resolveImageFolderAsync(typeName, async (typeDir) => {
-                        if (!this._cancellable || this._cancellable.is_cancelled()) {
-                            resolve();
-                            return;
-                        }
-                        if (!typeDir) {
-                            this._failedTypes.add(typeName);
-                            resolve();
-                            return;
-                        }
-
-                        const entries = await this._listDirectoryChildrenAsync(typeDir);
-                        if (!this._cancellable || this._cancellable.is_cancelled()) {
-                            resolve();
-                            return;
-                        }
-
-                        const stateSubdirs = new Map(); // canonical state -> dirName
-                        const flatPngSet = new Set();
-                        let hasAnimConfig = false;
-
-                        for (const entry of entries) {
-                            const lower = entry.name.toLowerCase();
-                            if (entry.isDir) {
-                                const canonical = SUBDIR_STATE_MAP[lower];
-                                if (canonical) {
-                                    // Prefer explicit `climb_up` over `climb` alias if both exist
-                                    if (!stateSubdirs.has(canonical) || lower === canonical) {
-                                        stateSubdirs.set(canonical, entry.name);
-                                    }
-                                }
-                            } else if (lower === 'animation.json') {
-                                hasAnimConfig = true;
-                            } else if (lower.endsWith('.png')) {
-                                flatPngSet.add(entry.name);
-                            }
-                        }
-
-                        let frameW = 0;
-                        let frameH = 0;
-                        let firstValidFrame = null;
-
-                        const recordDims = (res) => {
-                            if (res && res.valid) {
-                                if (frameW === 0) {
-                                    frameW = res.w;
-                                    frameH = res.h;
-                                }
-                                if (!firstValidFrame) firstValidFrame = res.content;
-                            }
-                        };
-
-                        // 1. Load flat legacy frames 0..15.png if present
-                        const frames = new Array(16).fill(null);
-                        const flatPromises = [];
-                        for (let i = 0; i < 16; i++) {
-                            const fname = `${i}.png`;
-                            if (flatPngSet.has(fname)) {
-                                flatPromises.push(
-                                    this._loadPngFileAsync(typeDir.get_child(fname)).then((res) => {
-                                        if (res && res.valid) {
-                                            frames[i] = res.content;
-                                            recordDims(res);
-                                        }
-                                    })
-                                );
-                            }
-                        }
-
-                        // 2. Load any per-state subdirectories (overrides/augments flat frames)
-                        const subdirFrames = {};
-                        const subdirPromises = [];
-                        for (const [stateKey, dirName] of stateSubdirs.entries()) {
-                            subdirPromises.push((async () => {
-                                const subDir = typeDir.get_child(dirName);
-                                const subEntries = await this._listDirectoryChildrenAsync(subDir);
-                                if (!this._cancellable || this._cancellable.is_cancelled()) return;
-
-                                const pngNames = subEntries
-                                    .filter(e => !e.isDir && e.name.toLowerCase().endsWith('.png'))
-                                    .map(e => e.name)
-                                    .sort(naturalCompare)
-                                    .slice(0, MAX_FRAMES_PER_STATE);
-
-                                const loaded = await Promise.all(
-                                    pngNames.map(n => this._loadPngFileAsync(subDir.get_child(n)))
-                                );
-                                if (!this._cancellable || this._cancellable.is_cancelled()) return;
-
-                                const validContents = [];
-                                for (const r of loaded) {
-                                    if (r && r.valid) {
-                                        validContents.push(r.content);
-                                        recordDims(r);
-                                    }
-                                }
-                                if (validContents.length > 0) {
-                                    subdirFrames[stateKey] = validContents;
-                                }
-                            })());
-                        }
-
-                        const animConfigPromise = hasAnimConfig
-                            ? this._loadAnimConfigAsync(typeDir)
-                            : Promise.resolve({});
-
-                        const [, , animConfig] = await Promise.all([
-                            Promise.all(flatPromises),
-                            Promise.all(subdirPromises),
-                            animConfigPromise,
-                        ]);
-
-                        if (!this._cancellable || this._cancellable.is_cancelled()) {
-                            resolve();
-                            return;
-                        }
-
-                        const legacyAnims = this._buildLegacyAnimations(frames);
-                        const mergedRaw = { ...legacyAnims, ...subdirFrames };
-                        const { animations, canClimb } = this._finalizeAnimations(mergedRaw, firstValidFrame);
-
-                        if (firstValidFrame && frameW > 0 && frameH > 0) {
-                            this._resources[typeName] = {
-                                frames,
-                                animations,
-                                animConfig,
-                                canClimb,
-                                w: frameW,
-                                h: frameH,
-                            };
-                        } else {
-                            this._failedTypes.add(typeName);
-                        }
-                        resolve();
-                    });
-                }).finally(() => {
-                    this._loadingTypes.delete(typeName);
-                });
-
-                this._loadingTypes.set(typeName, promise);
-                return promise;
-            };
-
             // Load all selected types
-            await Promise.all(types.map(t => loadType(t)));
+            await Promise.all(types.map(t => this._loadTypeAsync(t)));
 
             if (!this._cancellable || this._cancellable.is_cancelled()) return;
 
@@ -609,6 +618,7 @@ export const GnomeletManager = GObject.registerClass(
          */
         _syncTimerState() {
             const needTimer = !this._isPaused ||
+                this._craftedSnowmen.length > 0 ||
                 (this._snowManager && this._snowManager.enabled) ||
                 (this._snowInteraction && this._snowInteraction.hasActiveObjects());
             if (needTimer) {
@@ -618,10 +628,55 @@ export const GnomeletManager = GObject.registerClass(
             }
         }
 
+        _destroyCraftedSnowmen() {
+            for (const sm of this._craftedSnowmen) {
+                sm.destroy();
+            }
+            this._craftedSnowmen = [];
+        }
+
+        /**
+         * Spawns a live animated Snowman gnomelet (from images/Snowman) where
+         * the user stacked two big snowballs together.
+         */
+        async spawnCraftedSnowman(centerX, feetY) {
+            if (!this._cancellable || this._cancellable.is_cancelled()) return;
+            if (!this._resources['Snowman']) {
+                await this._loadTypeAsync('Snowman');
+                if (!this._cancellable || this._cancellable.is_cancelled()) return;
+            }
+
+            const res = this._pickResource('Snowman');
+            if (!res) return;
+
+            while (this._craftedSnowmen.length >= MAX_CRAFTED_SNOWMEN) {
+                const oldest = this._craftedSnowmen.shift();
+                if (oldest) oldest.destroy();
+            }
+
+            const provider = (t, exclude = null) => this._pickResource(t, exclude);
+            const snowman = new Gnomelet(res.type, res.frames, res.w, res.h, this._settings, provider, res);
+            snowman._preserveTypeOnRespawn = true;
+
+            const x = Math.floor(centerX - snowman._displayW / 2);
+            const y = Math.floor(feetY - snowman._displayH);
+            snowman._x = x;
+            snowman._y = y;
+            snowman._vx = (Math.random() > 0.5 ? 1 : -1) * WALK_SPEED;
+            snowman._vy = -8;
+            snowman._savedFacing = snowman._vx >= 0;
+            snowman._state = State.JUMPING;
+            snowman.actor.set_position(x, y);
+
+            this._craftedSnowmen.push(snowman);
+            this._syncTimerState();
+        }
+
         clearSnowObjects() {
             if (this._snowInteraction) {
                 this._snowInteraction.clear();
             }
+            this._destroyCraftedSnowmen();
             this._syncTimerState();
         }
 
@@ -694,12 +749,17 @@ export const GnomeletManager = GObject.registerClass(
 
             this._snowManager = new SnowManager(this._settings);
             this._snowInteraction = new SnowInteractionManager(this._settings, this._snowManager);
+            this._snowInteraction.setSpawnSnowmanCallback((centerX, feetY) => {
+                this.spawnCraftedSnowman(centerX, feetY);
+            });
             this._snowManager.setGrabCallback((cap, localX, stageX, stageY, event) => {
                 if (this._snowInteraction) {
                     this._snowInteraction.handleSnowGrab(cap, localX, stageX, stageY, event);
                     this._syncTimerState();
                 }
             });
+            // Preload Snowman sprites so building one from snowballs spawns instantaneously
+            this._loadTypeAsync('Snowman');
             this._christmasProps = new ChristmasPropsManager(this._settings);
             this._christmasProps.enable();
 
@@ -788,6 +848,7 @@ export const GnomeletManager = GObject.registerClass(
 
             this._settings.disconnectObject(this);
             this._destroyGnomelets();
+            this._destroyCraftedSnowmen();
             if (this._christmasProps) {
                 this._christmasProps.destroy();
                 this._christmasProps = null;
@@ -851,6 +912,9 @@ export const GnomeletManager = GObject.registerClass(
             for (let p of this._gnomelets) {
                 p.updateScale();
             }
+            for (let sm of this._craftedSnowmen) {
+                sm.updateScale();
+            }
             if (this._christmasProps) {
                 this._christmasProps.updateScale();
             }
@@ -863,6 +927,9 @@ export const GnomeletManager = GObject.registerClass(
             for (let p of this._gnomelets) {
                 p.updateScalingFilter();
             }
+            for (let sm of this._craftedSnowmen) {
+                sm.updateScalingFilter();
+            }
             if (this._christmasProps) {
                 this._christmasProps.updateScalingFilter();
             }
@@ -871,6 +938,9 @@ export const GnomeletManager = GObject.registerClass(
         _updateJumpPower() {
             for (let p of this._gnomelets) {
                 p.updateJumpPower();
+            }
+            for (let sm of this._craftedSnowmen) {
+                sm.updateJumpPower();
             }
         }
 
@@ -890,6 +960,7 @@ export const GnomeletManager = GObject.registerClass(
             if (this._christmasProps) this._christmasProps.reset();
             if (this._snowManager) this._snowManager.clearAccumulation();
             if (this._snowInteraction) this._snowInteraction.clear();
+            this._destroyCraftedSnowmen();
         }
 
         _packResource(typeName, res) {
@@ -1719,18 +1790,29 @@ export const GnomeletManager = GObject.registerClass(
                     this._snowManager.update(this._windows, forceBackground, dockContainer, maximizedMonitors, floorYByMonitor);
                 }
 
+                if (this._craftedSnowmen.length > 0) {
+                    for (let sm of this._craftedSnowmen) {
+                        sm.update(this._windows, forceBackground, dockContainer, null, floorYByMonitor);
+                    }
+                }
+
                 if (this._snowInteraction &&
                     ((this._snowManager && this._snowManager.enabled) || this._snowInteraction.hasActiveObjects())) {
+                    const targets = this._isPaused
+                        ? this._craftedSnowmen
+                        : (this._craftedSnowmen.length > 0
+                            ? [...this._gnomelets, ...this._craftedSnowmen]
+                            : this._gnomelets);
                     this._snowInteraction.update(
                         this._windows,
                         forceBackground,
                         dockContainer,
                         floorYByMonitor,
-                        this._isPaused ? [] : this._gnomelets
+                        targets
                     );
                 }
 
-                // Enforce exact per-window stacking order: window -> snowCap -> trees -> gifts -> snowmen -> snowballs -> gnomelets
+                // Enforce exact per-window stacking order: window -> snowCap -> trees -> gifts -> snowballs -> gnomelets & snowmen
                 this._restackWindowGroupActors();
             } catch (e) {
                 console.error(e);
@@ -1790,13 +1872,8 @@ export const GnomeletManager = GObject.registerClass(
                 }
             }
 
-            // 3. Built snowmen and resting snowballs
+            // 3. Resting snowballs
             if (this._snowInteraction) {
-                for (const sm of this._snowInteraction.getSnowmen()) {
-                    if (sm.actor && sm.anchorWindowActor) {
-                        stackAbove(sm.actor, sm.anchorWindowActor);
-                    }
-                }
                 for (const ball of this._snowInteraction.getSnowballs()) {
                     if (ball.actor && ball.anchorWindowActor) {
                         stackAbove(ball.actor, ball.anchorWindowActor);
@@ -1804,10 +1881,15 @@ export const GnomeletManager = GObject.registerClass(
                 }
             }
 
-            // 4. Gnomelets (highest above window, in front of snow & trees)
+            // 4. Gnomelets and crafted Snowmen (highest above window, in front of snow & trees)
             for (const p of this._gnomelets) {
                 if (p.actor && p.layeredWindowActor) {
                     stackAbove(p.actor, p.layeredWindowActor);
+                }
+            }
+            for (const sm of this._craftedSnowmen) {
+                if (sm.actor && sm.layeredWindowActor) {
+                    stackAbove(sm.actor, sm.layeredWindowActor);
                 }
             }
         }
@@ -1815,6 +1897,9 @@ export const GnomeletManager = GObject.registerClass(
         _updateInteractions() {
             for (let p of this._gnomelets) {
                 p._updateInteraction();
+            }
+            for (let sm of this._craftedSnowmen) {
+                sm._updateInteraction();
             }
             if (this._christmasProps) {
                 this._christmasProps.updateInteractions();

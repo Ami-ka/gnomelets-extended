@@ -53,6 +53,7 @@ export const Gnomelet = GObject.registerClass(
             this._climbController = new ClimbController(this);
             this._knockdownTicks = 0;
             this._knockdownSpinDir = 1;
+            this._preserveTypeOnRespawn = false;
 
             // --- Configurable Dimensions & Image Resources ---
             this._applyResourcePack(resourcePack || {
@@ -835,9 +836,10 @@ export const Gnomelet = GObject.registerClass(
          * Resets the character to the top.
          */
         _respawn() {
-            // In 'per-character' mode keep the same identity; in 'random' mode pick a random selected type
+            // In 'per-character' mode (or crafted snowmen) keep the same identity; in 'random' mode pick a random selected type
             if (this._resourceProvider) {
-                const keepType = this._settings.get_string('gnomelet-spawn-mode') === 'per-character';
+                const keepType = this._preserveTypeOnRespawn ||
+                    this._settings.get_string('gnomelet-spawn-mode') === 'per-character';
                 let res = keepType ? this._resourceProvider(this._typeName) : this._resourceProvider(null, this);
                 if (res) {
                     this._applyResourcePack(res);

@@ -5,11 +5,9 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {
-    GRAVITY,
     UPDATE_INTERVAL_MS,
     isWindowMaximized,
     isWindowActorDestroyed,
-    shouldUseBackgroundLayer,
     getMonitorFloorY,
     keepBelowTopPanel,
     setChildAboveSiblingSafe,
@@ -22,7 +20,6 @@ const THROW_SPEED_THRESHOLD = 4.5;
 const MAX_THROW_SPEED = 46;
 const ROLL_PACK_PER_PX = 0.095;
 const MAX_SNOWBALLS = 24;
-const MAX_SNOWMEN = 10;
 const PARTICLE_POOL_SIZE = 36;
 const SNAP_PREVIEW_DIST = 54;
 const SNAP_DROP_DIST = 44;
@@ -822,639 +819,19 @@ class Snowball {
 }
 
 /**
- * Stack of 2 (in-progress) or 3 (completed & decorated!) big snowballs forming a Snowman.
- */
-class Snowman {
-    constructor(centerX, feetY, initialRadii, settings, callbacks) {
-        this._settings = settings;
-        this._callbacks = callbacks;
-
-        this.centerX = centerX;
-        this.feetY = feetY;
-        this.balls = []; // [{ radius }] from bottom (0) to top
-        this._layout = []; // [{ cx, cy, r }] relative to drawing area
-        this._displayW = 60;
-        this._displayH = 60;
-        this._hatHeadroom = 24;
-
-        this.state = 'RESTING'; // 'RESTING' | 'FALLING' | 'HELD'
-        this.vx = 0;
-        this.vy = 0;
-        this.expired = false;
-        this._popTicks = 8;
-
-        this._anchor = new SurfaceWindowAnchor(
-            () => this._syncAnchorImmediate(),
-            () => this._releaseFromWindow()
-        );
-        this._landedOnDock = false;
-        this._landedDockContainer = null;
-
-        this.actor = new St.Widget({
-            visible: true,
-            reactive: true,
-            layout_manager: new Clutter.BinLayout(),
-        });
-        this.actor._gnomeletsOwned = true;
-        this.actor.set_pivot_point(0.5, 1.0);
-
-        this._drawingArea = new St.DrawingArea({
-            reactive: false,
-            visible: true,
-        });
-        this.actor.add_child(this._drawingArea);
-
-        this._repaintId = this._drawingArea.connect('repaint', area => this._onRepaint(area));
-        this._pressId = this.actor.connect('button-press-event', (_a, event) => this._onButtonPress(event));
-
-        Main.layoutManager.addChrome(this.actor);
-
-        for (const r of initialRadii) {
-            this._pushBallRadius(r);
-        }
-        this._recomputeLayout();
-        this._syncActorPosition();
-        this._drawingArea.queue_repaint();
-    }
-
-    get isComplete() {
-        return this.balls.length >= 3;
-    }
-
-    get anchorWindowActor() {
-        return this._anchor.windowActor;
-    }
-
-    get displayW() {
-        return this._displayW;
-    }
-
-    get displayH() {
-        return this._displayH;
-    }
-
-    _pushBallRadius(rawRadius) {
-        const minBig = getBigBallMinRadius(this._settings);
-        let r = Math.max(minBig * 0.85, rawRadius);
-        if (this.balls.length > 0) {
-            const prevR = this.balls[this.balls.length - 1].radius;
-            // Ensure classic snowman silhouette where upper balls sit neatly on lower ones
-            r = Math.min(r, Math.max(minBig * 0.78, prevR * 0.88));
-        }
-        this.balls.push({ radius: r });
-    }
-
-    addBall(radius) {
-        if (this.isComplete) return false;
-        this._pushBallRadius(radius);
-        this._popTicks = 10;
-        this._recomputeLayout();
-        this._syncActorPosition();
-        this._drawingArea.queue_repaint();
-        return true;
-    }
-
-    /**
-     * Returns stage coordinates where the next big ball should snap on top of this stack.
-     */
-    getNextSnapPoint(incomingRadius) {
-        if (this.isComplete || this._layout.length === 0) return null;
-        const top = this._layout[this._layout.length - 1];
-        const minBig = getBigBallMinRadius(this._settings);
-        const nextR = Math.min(incomingRadius, Math.max(minBig * 0.78, top.r * 0.88));
-        const topStageY = this.feetY - this._displayH + top.cy;
-        const nextCenterY = topStageY - (top.r + nextR) * 0.76;
-        return { x: this.centerX, y: nextCenterY, radius: nextR };
-    }
-
-    _recomputeLayout() {
-        const scale = getScaleFactor(this._settings);
-        this._hatHeadroom = this.isComplete ? Math.round(24 * scale) : 8;
-        const armPad = this.isComplete ? Math.round(16 * scale) : 8;
-
-        const maxR = this.balls.reduce((acc, b) => Math.max(acc, b.radius), 15);
-        this._displayW = Math.ceil(maxR * 2 + armPad * 2);
-
-        // Compute Y offsets from bottom upward
-        let totalHeightFromBottom = 0;
-        const centersFromBottom = [];
-        for (let i = 0; i < this.balls.length; i++) {
-            const r = this.balls[i].radius;
-            if (i === 0) {
-                centersFromBottom.push(r + 3);
-                totalHeightFromBottom = r * 2 + 3;
-            } else {
-                const prevR = this.balls[i - 1].radius;
-                const prevC = centersFromBottom[i - 1];
-                const step = (prevR + r) * 0.76;
-                const cyFromBottom = prevC + step;
-                centersFromBottom.push(cyFromBottom);
-                totalHeightFromBottom = Math.max(totalHeightFromBottom, cyFromBottom + r);
-            }
-        }
-
-        this._displayH = Math.ceil(totalHeightFromBottom + this._hatHeadroom);
-        const cx = this._displayW * 0.5;
-        this._layout = this.balls.map((b, idx) => ({
-            cx,
-            cy: this._displayH - centersFromBottom[idx],
-            r: b.radius,
-        }));
-
-        this.actor.set_size(this._displayW, this._displayH);
-        this._drawingArea.set_size(this._displayW, this._displayH);
-    }
-
-    updateScale() {
-        this._recomputeLayout();
-        this._syncActorPosition();
-        this._drawingArea.queue_repaint();
-    }
-
-    _syncActorPosition() {
-        if (!this.actor) return;
-        this.actor.set_position(
-            Math.floor(this.centerX - this._displayW * 0.5),
-            Math.floor(this.feetY - this._displayH)
-        );
-    }
-
-    setState(newState) {
-        this.state = newState;
-        if (this.actor) {
-            this.actor.reactive = (newState !== 'HELD');
-        }
-    }
-
-    _onButtonPress(event) {
-        if (this.expired || this.state === 'HELD') return Clutter.EVENT_PROPAGATE;
-        const button = event.get_button();
-        if (button === Clutter.BUTTON_PRIMARY && this._callbacks.onPickUp) {
-            this._callbacks.onPickUp(this, event);
-            return Clutter.EVENT_STOP;
-        }
-        if (button === Clutter.BUTTON_SECONDARY && this._callbacks.onDissolve) {
-            this._callbacks.onDissolve(this);
-            return Clutter.EVENT_STOP;
-        }
-        return Clutter.EVENT_PROPAGATE;
-    }
-
-    _onRepaint(area) {
-        const cr = area.get_context();
-        cr.setOperator(Cairo.Operator.CLEAR);
-        cr.paint();
-        cr.setOperator(Cairo.Operator.OVER);
-
-        if (this._layout.length === 0) {
-            cr.$dispose();
-            return;
-        }
-
-        const bottom = this._layout[0];
-
-        // Ground shadow
-        cr.save();
-        cr.translate(bottom.cx, this._displayH - 2);
-        cr.scale(1.0, 0.28);
-        cr.arc(0, 0, bottom.r * 1.05, 0, Math.PI * 2);
-        cr.setSourceRGBA(0.08, 0.14, 0.24, 0.26);
-        cr.fill();
-        cr.restore();
-
-        // Twig arms behind middle/body ball when complete
-        if (this.isComplete && this._layout.length >= 2) {
-            const mid = this._layout[1];
-            this._drawTwigArms(cr, mid);
-        }
-
-        // Draw snowballs from bottom to top
-        for (let i = 0; i < this._layout.length; i++) {
-            const b = this._layout[i];
-            drawSnowSphere(cr, b.cx, b.cy, b.r, true);
-
-            // Soft contact shadow cast onto lower ball
-            if (i + 1 < this._layout.length) {
-                const upper = this._layout[i + 1];
-                cr.save();
-                cr.arc(b.cx, b.cy, b.r, 0, Math.PI * 2);
-                cr.clip();
-                cr.translate(upper.cx, upper.cy + upper.r * 0.72);
-                cr.scale(1.0, 0.38);
-                cr.arc(0, 0, upper.r * 0.92, 0, Math.PI * 2);
-                cr.setSourceRGBA(0.58, 0.72, 0.88, 0.32);
-                cr.fill();
-                cr.restore();
-            }
-        }
-
-        // Decorate completed 3-ball snowman!
-        if (this.isComplete && this._layout.length >= 3) {
-            const mid = this._layout[1];
-            const head = this._layout[2];
-            this._drawButtons(cr, mid);
-            this._drawScarf(cr, mid, head);
-            this._drawFace(cr, head);
-            this._drawTopHat(cr, head);
-        }
-
-        cr.$dispose();
-    }
-
-    _drawTwigArms(cr, mid) {
-        const armY = mid.cy - mid.r * 0.1;
-        const armLen = mid.r * 1.15;
-        cr.setLineCap(Cairo.LineCap.ROUND);
-        cr.setSourceRGBA(0.42, 0.27, 0.14, 0.95);
-        cr.setLineWidth(Math.max(2.0, mid.r * 0.13));
-
-        // Left arm
-        const lx1 = mid.cx - mid.r * 0.82;
-        const lx2 = lx1 - armLen * 0.75;
-        const ly2 = armY - armLen * 0.45;
-        cr.moveTo(lx1, armY);
-        cr.lineTo(lx2, ly2);
-        cr.stroke();
-        cr.setLineWidth(Math.max(1.4, mid.r * 0.09));
-        cr.moveTo(lx2 + armLen * 0.22, ly2 + armLen * 0.13);
-        cr.lineTo(lx2 + armLen * 0.1, ly2 - armLen * 0.18);
-        cr.stroke();
-
-        // Right arm
-        cr.setLineWidth(Math.max(2.0, mid.r * 0.13));
-        const rx1 = mid.cx + mid.r * 0.82;
-        const rx2 = rx1 + armLen * 0.75;
-        const ry2 = armY - armLen * 0.45;
-        cr.moveTo(rx1, armY);
-        cr.lineTo(rx2, ry2);
-        cr.stroke();
-        cr.setLineWidth(Math.max(1.4, mid.r * 0.09));
-        cr.moveTo(rx2 - armLen * 0.22, ry2 + armLen * 0.13);
-        cr.lineTo(rx2 - armLen * 0.1, ry2 - armLen * 0.18);
-        cr.stroke();
-    }
-
-    _drawButtons(cr, mid) {
-        const btnR = Math.max(1.6, mid.r * 0.11);
-        cr.setSourceRGBA(0.16, 0.18, 0.22, 0.95);
-        for (const dy of [-0.32, 0.04, 0.4]) {
-            cr.arc(mid.cx, mid.cy + mid.r * dy, btnR, 0, Math.PI * 2);
-            cr.fill();
-        }
-    }
-
-    _drawScarf(cr, mid, head) {
-        const neckY = (mid.cy - mid.r * 0.78 + head.cy + head.r * 0.72) * 0.5;
-        const scarfW = head.r * 1.9;
-        const scarfH = Math.max(4.5, head.r * 0.36);
-
-        // Hanging tails
-        cr.save();
-        cr.setSourceRGBA(0.84, 0.15, 0.16, 0.98);
-        cr.moveTo(head.cx + head.r * 0.28, neckY);
-        cr.lineTo(head.cx + head.r * 0.68, neckY + scarfH * 2.5);
-        cr.lineTo(head.cx + head.r * 0.36, neckY + scarfH * 2.7);
-        cr.lineTo(head.cx + head.r * 0.05, neckY + scarfH * 0.3);
-        cr.closePath();
-        cr.fill();
-
-        // Gold stripe on tail
-        cr.setSourceRGBA(0.98, 0.78, 0.25, 0.95);
-        cr.setLineWidth(Math.max(1.3, scarfH * 0.25));
-        cr.moveTo(head.cx + head.r * 0.26, neckY + scarfH * 1.9);
-        cr.lineTo(head.cx + head.r * 0.58, neckY + scarfH * 1.8);
-        cr.stroke();
-
-        // Neck band
-        const x = head.cx - scarfW * 0.5;
-        const y = neckY - scarfH * 0.5;
-        const rad = scarfH * 0.45;
-        cr.newSubPath();
-        cr.arc(x + scarfW - rad, y + rad, rad, -Math.PI / 2, 0);
-        cr.arc(x + scarfW - rad, y + scarfH - rad, rad, 0, Math.PI / 2);
-        cr.arc(x + rad, y + scarfH - rad, rad, Math.PI / 2, Math.PI);
-        cr.arc(x + rad, y + rad, rad, Math.PI, (3 * Math.PI) / 2);
-        cr.closePath();
-        cr.setSourceRGBA(0.86, 0.16, 0.17, 0.98);
-        cr.fillPreserve();
-        cr.setSourceRGBA(0.55, 0.08, 0.10, 0.75);
-        cr.setLineWidth(0.9);
-        cr.stroke();
-        cr.restore();
-    }
-
-    _drawFace(cr, head) {
-        const eyeR = Math.max(1.4, head.r * 0.11);
-        const eyeY = head.cy - head.r * 0.24;
-        const eyeDX = head.r * 0.32;
-
-        // Coal eyes
-        cr.setSourceRGBA(0.14, 0.16, 0.20, 0.98);
-        cr.arc(head.cx - eyeDX, eyeY, eyeR, 0, Math.PI * 2);
-        cr.fill();
-        cr.arc(head.cx + eyeDX, eyeY, eyeR, 0, Math.PI * 2);
-        cr.fill();
-
-        // Tiny eye shine
-        cr.setSourceRGBA(1, 1, 1, 0.85);
-        cr.arc(head.cx - eyeDX - eyeR * 0.25, eyeY - eyeR * 0.25, Math.max(0.6, eyeR * 0.35), 0, Math.PI * 2);
-        cr.fill();
-        cr.arc(head.cx + eyeDX - eyeR * 0.25, eyeY - eyeR * 0.25, Math.max(0.6, eyeR * 0.35), 0, Math.PI * 2);
-        cr.fill();
-
-        // Smile dots
-        const smileR = Math.max(1.0, head.r * 0.075);
-        cr.setSourceRGBA(0.16, 0.18, 0.22, 0.92);
-        for (let i = -2; i <= 2; i++) {
-            const angle = i * 0.32;
-            const sx = head.cx + Math.sin(angle) * head.r * 0.42;
-            const sy = head.cy + head.r * 0.18 + Math.cos(angle) * head.r * 0.16;
-            cr.arc(sx, sy, smileR, 0, Math.PI * 2);
-            cr.fill();
-        }
-
-        // Carrot nose
-        const noseY = head.cy - head.r * 0.02;
-        const noseLen = head.r * 0.72;
-        const noseBase = Math.max(2.2, head.r * 0.18);
-        cr.moveTo(head.cx, noseY - noseBase);
-        cr.lineTo(head.cx + noseLen, noseY + noseBase * 0.15);
-        cr.lineTo(head.cx, noseY + noseBase);
-        cr.closePath();
-        cr.setSourceRGBA(0.96, 0.48, 0.04, 0.99);
-        cr.fillPreserve();
-        cr.setSourceRGBA(0.72, 0.28, 0.02, 0.8);
-        cr.setLineWidth(0.8);
-        cr.stroke();
-    }
-
-    _drawTopHat(cr, head) {
-        const brimW = head.r * 1.95;
-        const brimH = Math.max(3.2, head.r * 0.24);
-        const crownW = head.r * 1.25;
-        const crownH = Math.max(8, head.r * 0.92);
-        const bandH = Math.max(2.4, crownH * 0.25);
-
-        cr.save();
-        cr.translate(head.cx, head.cy - head.r * 0.78);
-        cr.rotate(-0.08);
-
-        // Hat crown
-        cr.rectangle(-crownW * 0.5, -crownH, crownW, crownH);
-        cr.setSourceRGBA(0.15, 0.17, 0.21, 0.98);
-        cr.fill();
-
-        // Red ribbon band
-        cr.rectangle(-crownW * 0.5, -bandH - 1, crownW, bandH);
-        cr.setSourceRGBA(0.84, 0.16, 0.18, 0.98);
-        cr.fill();
-
-        // Gold buckle
-        const buckleS = bandH * 0.9;
-        cr.rectangle(-buckleS * 0.5, -bandH - 1 + (bandH - buckleS) * 0.5, buckleS, buckleS);
-        cr.setSourceRGBA(0.98, 0.78, 0.25, 0.98);
-        cr.fill();
-
-        // Hat brim
-        cr.rectangle(-brimW * 0.5, -brimH * 0.5, brimW, brimH);
-        cr.setSourceRGBA(0.12, 0.14, 0.18, 0.99);
-        cr.fill();
-
-        cr.restore();
-    }
-
-    _attachAnchorWindow(metaWin, offsetX, winActor) {
-        this._anchor.attach(metaWin, offsetX, winActor);
-    }
-
-    _releaseFromWindow() {
-        this._anchor.detach();
-        if (this.state === 'RESTING') {
-            this.setState('FALLING');
-            this.vx = 0;
-            this.vy = 0;
-        }
-    }
-
-    _detachAnchorWindow() {
-        this._anchor.detach();
-    }
-
-    _syncAnchorImmediate() {
-        if (this.expired || !this.actor || !this._anchor.metaWindow || this.state !== 'RESTING') return;
-        if (!this._anchor.isValid()) {
-            this._releaseFromWindow();
-            return;
-        }
-        const r = this._anchor.metaWindow.get_frame_rect();
-        if (r.width <= 0 || r.height <= 0) return;
-
-        const halfW = this._displayW * 0.4;
-        const maxOff = Math.max(halfW, r.width - halfW);
-        this._anchor.offsetX = Math.max(halfW, Math.min(maxOff, this._anchor.offsetX));
-        this.centerX = r.x + this._anchor.offsetX;
-        this.feetY = r.y + 1;
-        this._syncActorPosition();
-    }
-
-    update(windows, forceBackground, dockContainer, floorYByMonitor) {
-        if (this.expired || !this.actor) return;
-
-        if (this._popTicks > 0) {
-            this._popTicks--;
-            const p = 1 - this._popTicks / 10;
-            const s = p < 0.6 ? 0.78 + (p / 0.6) * 0.32 : 1.10 - ((p - 0.6) / 0.4) * 0.10;
-            this.actor.set_scale(s, s);
-        } else if (this.actor.scale_x !== 1 || this.actor.scale_y !== 1) {
-            this.actor.set_scale(1, 1);
-        }
-
-        if (this.state === 'HELD') {
-            reparentActor(this.actor, Main.layoutManager.uiGroup, true);
-            Main.layoutManager.uiGroup.set_child_above_sibling(this.actor, null);
-            this._syncActorPosition();
-            return;
-        }
-
-        let landedWinEntry = null;
-
-        if (this.state === 'RESTING' && this._anchor.metaWindow) {
-            landedWinEntry = windows.find(w => !w.isDock && w.metaWindow === this._anchor.metaWindow) || null;
-            if (landedWinEntry) {
-                const r = landedWinEntry.rect;
-                const halfW = this._displayW * 0.4;
-                const maxOff = Math.max(halfW, r.width - halfW);
-                this._anchor.offsetX = Math.max(halfW, Math.min(maxOff, this._anchor.offsetX));
-                this.centerX = r.x + this._anchor.offsetX;
-                this.feetY = r.y + 1;
-                this._anchor.windowActor = applySurfaceLayering(
-                    this.actor, landedWinEntry, false, null, forceBackground, dockContainer, this._settings
-                );
-                this._syncActorPosition();
-                return;
-            }
-            this._releaseFromWindow();
-        }
-
-        if (this.state === 'RESTING') {
-            const monitor = getMonitorForPoint(this.centerX, this.feetY);
-            const floorY = getMonitorFloorY(monitor, floorYByMonitor);
-            let stillSupported = false;
-
-            if (this._landedOnDock) {
-                for (let i = windows.length - 1; i >= 0; i--) {
-                    const win = windows[i];
-                    if (!win.isDock) continue;
-                    const r = win.rect;
-                    if (this.centerX >= r.x && this.centerX <= r.x + r.width &&
-                        Math.abs(this.feetY - r.y) <= 14) {
-                        this.feetY = r.y + 1;
-                        this._landedDockContainer = win.dockContainer || dockContainer;
-                        stillSupported = true;
-                        break;
-                    }
-                }
-            } else if (Math.abs(this.feetY - floorY) <= 14) {
-                this.feetY = floorY + 1;
-                stillSupported = true;
-            }
-
-            if (!stillSupported) {
-                this._landedOnDock = false;
-                this._landedDockContainer = null;
-                this.setState('FALLING');
-            } else {
-                this._anchor.windowActor = applySurfaceLayering(
-                    this.actor, null, this._landedOnDock, this._landedDockContainer, forceBackground, dockContainer, this._settings
-                );
-                this._syncActorPosition();
-                return;
-            }
-        }
-
-        // --- FALLING ---
-        const prevFeetY = this.feetY;
-        this.vy = Math.min(28, this.vy + GRAVITY);
-        this.vx *= 0.94;
-        this.centerX += this.vx;
-        this.feetY += this.vy;
-
-        const stageW = global.stage.width;
-        const stageH = global.stage.height;
-        this.centerX = Math.max(this._displayW * 0.4, Math.min(stageW - this._displayW * 0.4, this.centerX));
-        if (this.feetY > stageH + 120) {
-            this.expired = true;
-            return;
-        }
-
-        const monitor = getMonitorForPoint(this.centerX, this.feetY);
-        const floorY = getMonitorFloorY(monitor, floorYByMonitor);
-        const ceilingY = monitor ? monitor.y : 0;
-
-        let hitSurface = false;
-        if (this.vy >= 0) {
-            const maxStep = Math.max(26, this.vy + 6);
-            for (let i = windows.length - 1; i >= 0; i--) {
-                const win = windows[i];
-                const r = win.rect;
-                if (win.isDock && r.y >= floorY) continue;
-
-                const margin = win.isDock ? 2 : Math.min(12, r.width * 0.12);
-                const inX = (this.centerX >= r.x + margin) && (this.centerX <= r.x + r.width - margin);
-                const inY = (this.feetY >= r.y) && (prevFeetY <= r.y + maxStep);
-
-                if (inX && inY && (r.y - this._displayH >= ceilingY - 8)) {
-                    this.feetY = r.y + 1;
-                    this.vx = 0;
-                    this.vy = 0;
-                    this.setState('RESTING');
-                    hitSurface = true;
-                    landedWinEntry = win;
-
-                    if (!win.isDock && win.metaWindow) {
-                        this._attachAnchorWindow(win.metaWindow, this.centerX - r.x, win.actor);
-                        this._landedOnDock = false;
-                        this._landedDockContainer = null;
-                    } else {
-                        this._detachAnchorWindow();
-                        this._landedOnDock = !!win.isDock;
-                        this._landedDockContainer = win.dockContainer || dockContainer || null;
-                    }
-                    break;
-                }
-            }
-
-            if (!hitSurface && this.feetY >= floorY) {
-                this._detachAnchorWindow();
-                this._landedOnDock = false;
-                this._landedDockContainer = null;
-                this.feetY = floorY + 1;
-                this.vx = 0;
-                this.vy = 0;
-                this.setState('RESTING');
-            }
-        }
-
-        if (this.state === 'RESTING') {
-            this._anchor.windowActor = applySurfaceLayering(
-                this.actor, landedWinEntry, this._landedOnDock, this._landedDockContainer,
-                forceBackground, dockContainer, this._settings
-            );
-        } else {
-            this._anchor.windowActor = null;
-            if (forceBackground && Main.layoutManager._backgroundGroup) {
-                reparentActor(this.actor, Main.layoutManager._backgroundGroup, false);
-            } else {
-                reparentActor(this.actor, Main.layoutManager.uiGroup, true);
-                keepBelowTopPanel(this.actor);
-            }
-        }
-
-        this._syncActorPosition();
-    }
-
-    destroy() {
-        this._detachAnchorWindow();
-        if (this._drawingArea) {
-            if (this._repaintId) {
-                this._drawingArea.disconnect(this._repaintId);
-                this._repaintId = 0;
-            }
-            this._drawingArea.destroy();
-            this._drawingArea = null;
-        }
-        if (this.actor) {
-            if (this._pressId) {
-                this.actor.disconnect(this._pressId);
-                this._pressId = 0;
-            }
-            const p = this.actor.get_parent();
-            if (p === Main.layoutManager.uiGroup) {
-                Main.layoutManager.removeChrome(this.actor);
-            } else if (p) {
-                p.remove_child(this.actor);
-            }
-            this.actor.destroy();
-            this.actor = null;
-        }
-        this._callbacks = null;
-        this._settings = null;
-    }
-}
-
-/**
  * Orchestrates interactive snow grabbing, snowball rolling/packing,
- * throwing snowballs at Santas, and stacking big snowballs into snowmen.
+ * throwing snowballs at Santas, and stacking two big snowballs to spawn
+ * the built-in animated Snowman gnomelet.
  */
 export class SnowInteractionManager {
     constructor(settings, snowManager) {
         this._settings = settings;
         this._snowManager = snowManager;
         this._snowballs = [];
-        this._snowmen = [];
         this._particles = new SnowParticlePool();
+        this._onSpawnSnowman = null;
 
-        this._held = null; // { kind: 'ball'|'snowman', item, offsetX, offsetY, history, lastRollX, lastRollY }
+        this._held = null; // { kind: 'ball', item, offsetX, offsetY, history, lastRollX, lastRollY }
         this._modalGrab = null;
         this._eventActor = null;
         this._eventActorId = 0;
@@ -1476,19 +853,18 @@ export class SnowInteractionManager {
         this._overviewSignalId = Main.overview.connect('showing', () => this._cancelGrab());
     }
 
+    setSpawnSnowmanCallback(callback) {
+        this._onSpawnSnowman = callback;
+    }
+
     hasActiveObjects() {
         return this._snowballs.length > 0 ||
-            this._snowmen.length > 0 ||
             this._held !== null ||
             (this._particles && this._particles.hasActive);
     }
 
     getSnowballs() {
         return this._snowballs;
-    }
-
-    getSnowmen() {
-        return this._snowmen;
     }
 
     syncSettings() {
@@ -1500,15 +876,12 @@ export class SnowInteractionManager {
 
     updateScale() {
         for (const ball of this._snowballs) ball.updateScale();
-        for (const sm of this._snowmen) sm.updateScale();
     }
 
     clear() {
         this._cancelGrab();
         for (const ball of this._snowballs) ball.destroy();
         this._snowballs = [];
-        for (const sm of this._snowmen) sm.destroy();
-        this._snowmen = [];
         this._hideSnapIndicator();
     }
 
@@ -1571,27 +944,6 @@ export class SnowInteractionManager {
         };
     }
 
-    _snowmanCallbacks() {
-        return {
-            onPickUp: (snowman, event) => {
-                if (!this._snowInteractionEnabled || this._held) return;
-                const [stageX, stageY] = event.get_coords();
-                snowman._detachAnchorWindow();
-                snowman._landedOnDock = false;
-                snowman._landedDockContainer = null;
-                snowman.vx = 0;
-                snowman.vy = 0;
-                snowman.setState('HELD');
-                this._beginPointerGrab('snowman', snowman, stageX, stageY);
-            },
-            onDissolve: (snowman) => {
-                if (snowman.state === 'HELD') return;
-                this._particles.burst(snowman.centerX, snowman.feetY - snowman.displayH * 0.5, 18, 1.05);
-                snowman.expired = true;
-            },
-        };
-    }
-
     _ensureEventActor() {
         if (this._eventActor) return this._eventActor;
         this._eventActor = new Clutter.Actor({
@@ -1612,13 +964,13 @@ export class SnowInteractionManager {
         } catch (e) {
             console.error('[Gnomelets] Failed pushing modal for snow drag:', e);
             this._modalGrab = null;
-            item.setState(kind === 'ball' ? 'FLYING' : 'FALLING');
+            item.setState('FLYING');
             return;
         }
 
         const now = GLib.get_monotonic_time() / 1000;
         const offsetX = item.centerX - stageX;
-        const offsetY = (kind === 'ball' ? item.centerY : item.feetY) - stageY;
+        const offsetY = item.centerY - stageY;
 
         this._held = {
             kind,
@@ -1670,19 +1022,13 @@ export class SnowInteractionManager {
             h.history.shift();
         }
 
-        if (h.kind === 'ball') {
-            h.item.centerX = stageX + h.offsetX;
-            h.item.centerY = stageY + h.offsetY;
-            h.item._syncActorPosition();
+        h.item.centerX = stageX + h.offsetX;
+        h.item.centerY = stageY + h.offsetY;
+        h.item._syncActorPosition();
 
-            // Roll & pack snow if dragged across accumulated snow caps
-            this._tryRollThroughSnow(h, stageX, stageY);
-            this._updateSnapPreview(h.item);
-        } else {
-            h.item.centerX = stageX + h.offsetX;
-            h.item.feetY = stageY + h.offsetY;
-            h.item._syncActorPosition();
-        }
+        // Roll & pack snow if dragged across accumulated snow caps
+        this._tryRollThroughSnow(h, stageX, stageY);
+        this._updateSnapPreview(h.item);
     }
 
     _tryRollThroughSnow(held, stageX, stageY) {
@@ -1727,22 +1073,9 @@ export class SnowInteractionManager {
         const previewDist = SNAP_PREVIEW_DIST * scale;
 
         if (heldBall.isLarge) {
-            // Priority 1: Snap onto an incomplete 2-ball Snowman stack
+            // Snap onto a standing Big Snowball to spawn the live animated Snowman!
             let best = null;
             let bestDist = previewDist;
-            for (const sm of this._snowmen) {
-                if (sm.expired || sm.state !== 'RESTING' || sm.isComplete) continue;
-                const snapPt = sm.getNextSnapPoint(heldBall.radius);
-                if (!snapPt) continue;
-                const d = Math.hypot(heldBall.centerX - snapPt.x, heldBall.centerY - snapPt.y);
-                if (d < bestDist) {
-                    bestDist = d;
-                    best = { mode: 'stack-snowman', target: sm, snapPt, dist: d };
-                }
-            }
-            if (best) return best;
-
-            // Priority 2: Snap onto a standing Big Snowball to start a 2-ball Snowman stack
             for (const other of this._snowballs) {
                 if (other === heldBall || other.expired || other.state !== 'RESTING' || !other.isLarge) continue;
                 const nextR = Math.min(heldBall.radius, Math.max(getBigBallMinRadius(this._settings) * 0.8, other.radius * 0.88));
@@ -1891,12 +1224,12 @@ export class SnowInteractionManager {
         this._popModalGrab();
         this._hideSnapIndicator();
         if (!this._held) return;
-        const { kind, item } = this._held;
+        const { item } = this._held;
         this._held = null;
         if (!item.expired) {
             item.vx = 0;
             item.vy = 0;
-            item.setState(kind === 'ball' ? 'FLYING' : 'FALLING');
+            item.setState('FLYING');
         }
     }
 
@@ -1905,7 +1238,7 @@ export class SnowInteractionManager {
         this._hideSnapIndicator();
         if (!this._held) return;
 
-        const { kind, item, history } = this._held;
+        const { item, history } = this._held;
         this._held = null;
         if (item.expired) return;
 
@@ -1913,90 +1246,52 @@ export class SnowInteractionManager {
         const speed = Math.hypot(vel.vx, vel.vy);
         const scale = getScaleFactor(this._settings);
 
-        if (kind === 'ball') {
-            // Check snap / stack / merge when gently released near a candidate
-            const candidate = this._findBestSnapCandidate(item);
-            if (candidate && candidate.dist <= SNAP_DROP_DIST * scale && speed < 14) {
-                if (candidate.mode === 'stack-ball') {
-                    this._stackTwoBallsIntoSnowman(candidate.target, item);
-                    return;
-                }
-                if (candidate.mode === 'stack-snowman') {
-                    this._addBallToSnowman(candidate.target, item);
-                    return;
-                }
-                if (candidate.mode === 'merge') {
-                    const target = candidate.target;
-                    const newR = Math.min(
-                        getMaxBallRadius(this._settings),
-                        Math.max(target.radius, item.radius) + Math.min(target.radius, item.radius) * 0.68
-                    );
-                    target.setRadius(newR);
-                    this._particles.burst(target.centerX, target.centerY, 8, 0.7);
-                    item.expired = true;
-                    if (item.actor) item.actor.visible = false;
-                    return;
-                }
+        // Check snap / stack / merge when gently released near a candidate
+        const candidate = this._findBestSnapCandidate(item);
+        if (candidate && candidate.dist <= SNAP_DROP_DIST * scale && speed < 14) {
+            if (candidate.mode === 'stack-ball') {
+                this._spawnSnowmanFromBalls(candidate.target, item);
+                return;
             }
-
-            if (speed >= THROW_SPEED_THRESHOLD) {
-                const factor = item.isLarge ? 0.45 : 1.0;
-                item.vx = vel.vx * factor;
-                item.vy = vel.vy * factor;
-            } else {
-                item.vx = 0;
-                item.vy = 0;
+            if (candidate.mode === 'merge') {
+                const target = candidate.target;
+                const newR = Math.min(
+                    getMaxBallRadius(this._settings),
+                    Math.max(target.radius, item.radius) + Math.min(target.radius, item.radius) * 0.68
+                );
+                target.setRadius(newR);
+                this._particles.burst(target.centerX, target.centerY, 8, 0.7);
+                item.expired = true;
+                if (item.actor) item.actor.visible = false;
+                return;
             }
-            item.setState('FLYING');
-        } else {
-            item.vx = vel.vx * 0.35;
-            item.vy = vel.vy * 0.35;
-            item.setState('FALLING');
         }
+
+        if (speed >= THROW_SPEED_THRESHOLD) {
+            const factor = item.isLarge ? 0.45 : 1.0;
+            item.vx = vel.vx * factor;
+            item.vy = vel.vy * factor;
+        } else {
+            item.vx = 0;
+            item.vy = 0;
+        }
+        item.setState('FLYING');
     }
 
-    _stackTwoBallsIntoSnowman(bottomBall, topBall) {
-        while (this._snowmen.length >= MAX_SNOWMEN) {
-            const oldest = this._snowmen.shift();
-            if (oldest) oldest.destroy();
-        }
-
+    _spawnSnowmanFromBalls(bottomBall, topBall) {
+        const centerX = bottomBall.centerX;
         const feetY = bottomBall.centerY + bottomBall.radius;
-        const snowman = new Snowman(
-            bottomBall.centerX,
-            feetY,
-            [bottomBall.radius, topBall.radius],
-            this._settings,
-            this._snowmanCallbacks()
-        );
-        // Transfer surface anchor from bottom ball
-        if (bottomBall._anchor.metaWindow) {
-            snowman._attachAnchorWindow(
-                bottomBall._anchor.metaWindow,
-                bottomBall._anchor.offsetX,
-                bottomBall._anchor.windowActor
-            );
-        } else {
-            snowman._landedOnDock = bottomBall._landedOnDock;
-            snowman._landedDockContainer = bottomBall._landedDockContainer;
-        }
-        snowman.setState('RESTING');
 
-        this._snowmen.push(snowman);
-        this._particles.burst(snowman.centerX, feetY - bottomBall.radius * 1.6, 10, 0.75);
+        this._particles.burst(centerX, feetY - bottomBall.radius * 1.6, 22, 1.15);
 
         bottomBall.expired = true;
         topBall.expired = true;
         if (bottomBall.actor) bottomBall.actor.visible = false;
         if (topBall.actor) topBall.actor.visible = false;
-    }
 
-    _addBallToSnowman(snowman, topBall) {
-        if (snowman.addBall(topBall.radius)) {
-            this._particles.burst(snowman.centerX, snowman.feetY - snowman.displayH * 0.7, 18, 1.1);
+        if (this._onSpawnSnowman) {
+            this._onSpawnSnowman(centerX, feetY);
         }
-        topBall.expired = true;
-        if (topBall.actor) topBall.actor.visible = false;
     }
 
     update(windows, forceBackground, dockContainer, floorYByMonitor, gnomelets) {
@@ -2008,15 +1303,6 @@ export class SnowInteractionManager {
             if (ball.expired) {
                 ball.destroy();
                 this._snowballs.splice(i, 1);
-            }
-        }
-
-        for (let i = this._snowmen.length - 1; i >= 0; i--) {
-            const sm = this._snowmen[i];
-            sm.update(windows, forceBackground, dockContainer, floorYByMonitor);
-            if (sm.expired) {
-                sm.destroy();
-                this._snowmen.splice(i, 1);
             }
         }
 
@@ -2064,6 +1350,7 @@ export class SnowInteractionManager {
             this._particles = null;
         }
 
+        this._onSpawnSnowman = null;
         this._snowManager = null;
         this._settings = null;
     }
